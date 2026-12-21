@@ -524,8 +524,11 @@ export function openViewer(graph: Graph, driveId: string, files: DriveItem[], st
         if (total) save.textContent = `Preparing… ${Math.round((got / total) * 100)}%`;
       }
       if (my !== seq) return;
-      blob = new Blob(chunks as BlobPart[], { type: res.headers.get("Content-Type") ?? "" });
-      save.textContent = "Save / Share"; // iOS only allows share() directly inside a tap, hence the second tap
+      // OneDrive's own type: a download server's generic one makes iOS offer only Save to Files, not Save Image
+      blob = new Blob(chunks as BlobPart[], { type: item.file?.mimeType || (res.headers.get("Content-Type") ?? "") });
+      const kind = viewKind(item);
+      const toPhotos = (kind === "image" || kind === "video") && navigator.canShare?.({ files: [new File([blob], item.name, { type: blob.type })] });
+      save.textContent = toPhotos ? "Save to Photos" : "Save / Share"; // iOS only allows share() directly inside a tap, hence the second tap
     } catch {
       if (my === seq) save.textContent = "Save failed, retry";
     } finally {

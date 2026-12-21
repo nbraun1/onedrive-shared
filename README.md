@@ -69,9 +69,9 @@ The browser's Back button, a mouse's back button and the iPhone's swipe from the
 
 ## Viewing files
 
-Tap a file to open it full screen. Images (including iPhone HEIC photos), videos (MP4/MOV), audio and text files open in the app, as far as the browser can play them. Swipe left/right or use ‹ › to go through the folder. Tap the photo or video to hide all buttons; tap again to show them. On a desktop browser, zoom photos and videos with **− / + / Fit**, the mouse wheel or the keys `+` `-` `0`, and drag to move around; while a video is zoomed, Space plays and pauses it. On the iPhone, pinch to zoom. Anything else (PDF, Office, …) opens in OneDrive. If a file can't be shown, the viewer says why (for example the OneDrive error), with a button to open it in OneDrive.
+Tap a file to open it full screen. Images (including iPhone HEIC photos), videos (MP4/MOV), audio and text files open in the app, as far as the browser can play them. Swipe left/right or use ‹ › to go through the folder. Tap the photo or video to hide all buttons; tap again to show them. On a desktop browser, zoom photos and videos with **− / + / Fit**, the mouse wheel or the keys `+` `-` `0`, and drag to move around; while a video is zoomed, Space plays and pauses it. On the iPhone, pinch to zoom; drag a zoomed photo past its edge to go to the next one. Anything else (PDF, Office, …) opens in OneDrive. If a file can't be shown, the viewer says why (for example the OneDrive error), with a button to open it in OneDrive.
 
-**Save** prepares the file and then shows **Save / Share**: tap it to open the iOS share sheet ("Save Image" / "Save Video"). Files larger than 200 MB open the download directly instead, to keep the app from running out of memory.
+**Save** prepares the file and then shows **Save to Photos** for photos and videos (**Save / Share** for other files): tap it to open the iOS share sheet and choose "Save Image" / "Save Video" to put it in your Photos library. (A web app can't write to Photos directly; the share sheet is the only way.) Files larger than 200 MB open the download directly instead, to keep the app from running out of memory.
 
 ## Security
 

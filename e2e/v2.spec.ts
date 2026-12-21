@@ -218,6 +218,29 @@ test.describe("viewer", () => {
   });
 });
 
+test("Save hands the share sheet the photo's own type and says Save to Photos", async ({ page }) => {
+  await page.addInitScript(() => {
+    navigator.canShare = () => true;
+    navigator.share = async (d?: ShareData) => void ((window as unknown as { shared: string[] }).shared = (d?.files ?? []).map((f) => f.type));
+  });
+  await gallery(page); // the fake download server answers photo1.jpg as image/png, OneDrive's item says image/jpeg
+  await page.getByRole("button", { name: "photo1.jpg", exact: true }).click();
+  await viewer(page).getByRole("button", { name: "Save" }).click();
+  await viewer(page).getByRole("button", { name: "Save to Photos" }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { shared?: string[] }).shared)).toEqual(["image/jpeg"]);
+});
+
+test("Save keeps Save / Share for files that aren't photos or videos", async ({ page }) => {
+  await page.addInitScript(() => {
+    navigator.canShare = () => true;
+    navigator.share = async () => {};
+  });
+  await gallery(page);
+  await page.getByRole("button", { name: "notes.txt", exact: true }).click();
+  await viewer(page).getByRole("button", { name: "Save" }).click();
+  await expect(viewer(page).getByRole("button", { name: "Save / Share" })).toBeVisible();
+});
+
 test.describe("viewer on a desktop browser", () => {
   const { defaultBrowserType: _, ...desktop } = devices["Desktop Chrome"];
   test.use(desktop);
