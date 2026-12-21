@@ -40,7 +40,7 @@ export async function fakeOneDrive(page: Page) {
   add("deep.txt", add("Deep", many.id, true).id, false);
   const beta = [...nodes.values()].find((n) => n.name === "Beta")!;
 
-  const state = { failList: false, failUploadName: "", delayMs: 0, slowFolder: "", dlDelayMs: 0, failDownloadUrl: false, dlResponse: null as null | { status: number; body: unknown }, dlCalls: 0, itemGets: 0, listCalls: {} as Record<string, number>, listingUrls: true, noThumbs: false, dlFileDelayMs: 0, failOriginal: "", dlRequests: [] as { url: string; range?: string }[] };
+  const state = { failList: false, failUploadName: "", delayMs: 0, slowFolder: "", dlDelayMs: 0, failDownloadUrl: false, dlResponse: null as null | { status: number; body: unknown }, dlCalls: 0, itemGets: 0, listCalls: {} as Record<string, number>, listingUrls: true, noThumbs: false, dlFileDelayMs: 0, failOriginal: "", mimeOf: {} as Record<string, string>, dlRequests: [] as { url: string; range?: string }[] };
   const children = (id: string) => [...nodes.values()].filter((n) => n.parent === id);
   const exists = (parent: string, name: string, except?: string) =>
     children(parent).some((n) => n.name.toLowerCase() === name.toLowerCase() && n.id !== except);
@@ -57,7 +57,7 @@ export async function fakeOneDrive(page: Page) {
     ...(n.folder
       ? { folder: { childCount: children(n.id).length } }
       : {
-          file: { mimeType: MIME[n.name.split(".").pop()!] ?? "application/octet-stream" },
+          file: { mimeType: state.mimeOf[n.name] ?? MIME[n.name.split(".").pop()!] ?? "application/octet-stream" },
           thumbnails:
             n.name === "readme.txt" || state.noThumbs
               ? []

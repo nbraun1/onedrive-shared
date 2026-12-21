@@ -230,6 +230,18 @@ test("Save hands the share sheet the photo's own type and says Save to Photos", 
   await expect.poll(() => page.evaluate(() => (window as unknown as { shared?: string[] }).shared)).toEqual(["image/jpeg"]);
 });
 
+test("a generic OneDrive type gives way to the download's own", async ({ page }) => {
+  await page.addInitScript(() => {
+    navigator.canShare = () => true;
+    navigator.share = async (d?: ShareData) => void ((window as unknown as { shared: string[] }).shared = (d?.files ?? []).map((f) => f.type));
+  });
+  await gallery(page, (s) => (s.mimeOf["photo1.jpg"] = "application/octet-stream"));
+  await page.getByRole("button", { name: "photo1.jpg", exact: true }).click();
+  await viewer(page).getByRole("button", { name: "Save" }).click();
+  await viewer(page).getByRole("button", { name: "Save to Photos" }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { shared?: string[] }).shared)).toEqual(["image/png"]);
+});
+
 test("Save keeps Save / Share for files that aren't photos or videos", async ({ page }) => {
   await page.addInitScript(() => {
     navigator.canShare = () => true;
@@ -1200,6 +1212,22 @@ test.describe("desktop zoom", () => {
     await page.getByRole("button", { name: "song.wav", exact: true }).click();
     await expect(viewer(page)).toContainText("5 / 5");
     await expect(zoomIn(page)).toBeDisabled();
+  });
+
+  test("a zoomed video dragged past its edge stays: only photos swipe while zoomed", async ({ page }) => {
+    await gallery(page);
+    await page.route(/clip\.mp4/, () => {}); // never answers: the fake bytes would turn the player into an error
+    await page.getByRole("button", { name: "clip.mp4", exact: true }).click();
+    await expect(viewer(page)).toContainText("1 / 5");
+    for (let i = 0; i < 4; i++) await zoomIn(page).click();
+    const box = (await viewer(page).locator(".stage").boundingBox())!;
+    const y = box.y + box.height / 3; // above the video's controls
+    await page.mouse.move(box.x + box.width * 0.8, y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.05, y, { steps: 5 });
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+    await expect(viewer(page)).toContainText("1 / 5");
   });
 
   test("a zoomed video hides its controls and Space plays it", async ({ page }) => {

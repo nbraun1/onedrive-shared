@@ -373,7 +373,7 @@ export function openViewer(graph: Graph, driveId: string, files: DriveItem[], st
     // the photo's centre is the track's, which ends above the iPhone's home bar inset
     return { dist: Math.hypot(a.x - b.x, a.y - b.y), mid: { x: (a.x + b.x) / 2 - r.left - track.offsetWidth / 2, y: (a.y + b.y) / 2 - r.top - track.offsetHeight / 2 } };
   };
-  /** A finger left: below two, the pinch ends and a remaining finger keeps panning (never a tap or a swipe). */
+  /** A finger left: below two, the pinch ends and a remaining finger keeps panning (never a tap; past the photo's edge it swipes). */
   const untouch = (id: number) => {
     touches.delete(id);
     if (!pinch || touches.size >= 2) return false;
@@ -443,7 +443,7 @@ export function openViewer(graph: Graph, driveId: string, files: DriveItem[], st
         zoom.y = drag.pan.y + dy;
         applyZoom();
         // what the photo's edge cut off moves the track: past the edge the neighbour slides in, as in Photos
-        const over = drag.pan.x + dx - zoom.x;
+        const over = d.classList.contains("photo") ? drag.pan.x + dx - zoom.x : 0; // a zoomed video keeps playing
         const edge = (over > 0 && index === 0) || (over < 0 && index === files.length - 1);
         drag.dx = edge ? over / 3 : over;
         setTrack(drag.dx, false);
@@ -525,7 +525,8 @@ export function openViewer(graph: Graph, driveId: string, files: DriveItem[], st
       }
       if (my !== seq) return;
       // OneDrive's own type: a download server's generic one makes iOS offer only Save to Files, not Save Image
-      blob = new Blob(chunks as BlobPart[], { type: item.file?.mimeType || (res.headers.get("Content-Type") ?? "") });
+      const own = item.file?.mimeType;
+      blob = new Blob(chunks as BlobPart[], { type: own && own !== "application/octet-stream" ? own : (res.headers.get("Content-Type") ?? "") });
       const kind = viewKind(item);
       const toPhotos = (kind === "image" || kind === "video") && navigator.canShare?.({ files: [new File([blob], item.name, { type: blob.type })] });
       save.textContent = toPhotos ? "Save to Photos" : "Save / Share"; // iOS only allows share() directly inside a tap, hence the second tap
