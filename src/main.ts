@@ -8,6 +8,7 @@ import { dialog, h } from "./dom";
 import { addShare, loadShares, moveShare, removeShare, renameShare, saveShares, validateLabel, type SavedShare } from "./shares";
 import { openViewer, viewKind } from "./viewer";
 import { previewFor } from "./folderPreview";
+import { createTree, filterHits, type FolderHit, type Tree } from "./search";
 import { createPasskey, isDue, loadLock, lockAvailable, saveLock, verifyPasskey } from "./lock";
 
 type Crumb = { id: string; name: string };
@@ -28,6 +29,19 @@ const cache = new Map<string, { items: DriveItem[]; listedAt: number }>();
 const cacheKey = (folderId: string) => `${share!.driveId}:${folderId}`;
 const signature = (list: DriveItem[]) =>
   JSON.stringify(list.map((i) => [i.id, i.name, i.size, i.lastModifiedDateTime, i.folder?.childCount]));
+
+// Folder search, per link: the loaded folder tree and the text typed on its top folder.
+const trees = new Map<string, Tree>();
+const queries = new Map<string, string>();
+const WALK_QUERY = "$top=200&$select=id,name,folder,lastModifiedDateTime";
+/** The search text in effect: only on a link's top folder. */
+const query = () => (share && path.length === 1 ? (queries.get(share.id) ?? "").trim() : "");
+let fillResults: (() => void) | null = null; // redraws the list of the top folder on screen, if any
+
+function forgetListings() {
+  cache.clear(); // something changed in OneDrive: no cached folder may hide it
+  trees.clear();
+}
 
 // Kept across re-renders so upload failures stay visible after the list refreshes.
 const uploads = h("section", { className: "uploads", "aria-label": "Uploads", role: "region" });
@@ -172,7 +186,7 @@ async function rename(item: DriveItem) {
   } catch (e) {
     toast(errorText(e, name));
   }
-  cache.clear(); // something changed in OneDrive: no cached folder may hide it
+  forgetListings();
   await refresh();
 }
 
@@ -184,7 +198,7 @@ async function newFolder() {
   } catch (e) {
     toast(errorText(e, name));
   }
-  cache.clear(); // something changed in OneDrive: no cached folder may hide it
+  forgetListings();
   await refresh();
 }
 
@@ -203,7 +217,7 @@ async function each(list: DriveItem[], op: (i: DriveItem) => Promise<unknown>) {
   if (failed.length) toast(`Failed: ${failed.join("; ")}`);
   busy = false;
   selected = null;
-  cache.clear(); // something changed in OneDrive: no cached folder may hide it
+  forgetListings();
   await refresh();
 }
 
@@ -223,7 +237,7 @@ async function upload(files: File[]) {
   uploads.replaceChildren(...files.map((f) => h("div", { className: "upload" }, h("span", {}, f.webkitRelativePath || f.name), bars.get(f)!)));
   const failures = await uploadMany(graph, share!.driveId, current().id, files, (f, x) => (bars.get(f)!.value = x));
   uploads.replaceChildren(...failures.map((f) => h("p", { className: "error" }, `${f.file.webkitRelativePath || f.file.name}: ${f.error}`)));
-  cache.clear(); // something changed in OneDrive: no cached folder may hide it
+  forgetListings();
   await refresh();
 }
 
@@ -243,6 +257,7 @@ async function refresh(quiet = false) {
     status = "ready";
     cache.set(cacheKey(folder.id), { items, listedAt });
     if (same) return; // keep the DOM: no thumbnail flicker, scroll stays
+    if (query()) return; // search results don't come from this list, and a redraw would take the focus from the search field
   } catch (e) {
     if (my !== refreshSeq) return;
     if (quiet) return toast(errorText(e)); // keep showing the cached list
@@ -278,8 +293,9 @@ function openShare(s: SavedShare) {
 type Nav = { app: 1; screen: "guard" | "links" | "folder"; shareId?: string; path?: Crumb[]; viewer?: boolean };
 const folderState = (p: Crumb[]): Nav => ({ app: 1, screen: "folder", shareId: share!.id, path: p });
 
+/** Opens `crumbs`, one Back step per level below the current folder. */
 function goDown(crumbs: Crumb[]) {
-  history.pushState(folderState(crumbs), "");
+  for (let i = path.length + 1; i <= crumbs.length; i++) history.pushState(folderState(crumbs.slice(0, i)), "");
   open(crumbs);
   scrollTo(0, 0); // a newly opened folder starts at the top; Back restores the old position
 }
@@ -385,12 +401,12 @@ const previewObserver = new IntersectionObserver((entries) => {
     }
 });
 
-/** One row (list view) or tile (grid view); `subtitle` replaces the size/date line. */
-function renderItem(item: DriveItem, subtitle?: string): HTMLLIElement {
+/** One row (list view) or tile (grid view); a search result shows its path and opens through it. */
+function renderItem(item: DriveItem, hit?: FolderHit): HTMLLIElement {
   const edit = share!.canEdit;
   const grid = viewMode === "grid";
   const kind = viewKind(item);
-  const meta = subtitle ?? `${isFolder(item) ? `${item.folder!.childCount ?? 0} items` : formatSize(item.size)} · ${new Date(item.lastModifiedDateTime ?? "").toLocaleDateString()}`;
+  const meta = hit ? hit.crumbs.slice(1).map((c) => c.name).join(" › ") : `${isFolder(item) ? `${item.folder!.childCount ?? 0} items` : formatSize(item.size)} · ${new Date(item.lastModifiedDateTime ?? "").toLocaleDateString()}`;
   const icon = h("span", { className: "icon" }, isFolder(item) ? "📁" : "📄");
   const thumb = item.thumbnails?.[0]?.[grid ? "large" : "small"]?.url;
   if (thumb) icon.replaceChildren(h("img", { src: thumb, alt: "", loading: "lazy", onerror: () => icon.replaceChildren("📄") }));
@@ -407,7 +423,7 @@ function renderItem(item: DriveItem, subtitle?: string): HTMLLIElement {
     {
       className: "open",
       "aria-label": item.name,
-      onclick: () => (isFolder(item) ? goDown([...path, { id: item.id, name: item.name }]) : view(item)),
+      onclick: () => (isFolder(item) ? goDown(hit?.crumbs ?? [...path, { id: item.id, name: item.name }]) : view(item)),
     },
     icon,
     h("span", { className: "name" }, item.name, !grid && h("small", {}, meta)),
@@ -421,7 +437,8 @@ function renderItem(item: DriveItem, subtitle?: string): HTMLLIElement {
         onchange: (e: Event) => ((e.target as HTMLInputElement).checked ? sel.add(item.id) : sel.delete(item.id), renderBrowser()),
       })
     : null;
-  const more = edit && !sel ? h("button", { className: "more", "aria-label": `Actions for ${item.name}`, onclick: () => actionSheet(item) }, "⋯") : null;
+  // a search result only opens
+  const more = edit && !sel && !hit ? h("button", { className: "more", "aria-label": `Actions for ${item.name}`, onclick: () => actionSheet(item) }, "⋯") : null;
   const media = kind === "image" || kind === "video";
   return h("li", { className: [media && "media", kind === "video" && "video"].filter(Boolean).join(" ") }, lead, main, more);
 }
@@ -433,11 +450,56 @@ function renderBrowser() {
     { className: "crumbs", "aria-label": "Path" },
     ...path.map((c, i) => h("button", { onclick: () => goUp(path.length - 1 - i) }, c.name)),
   );
-  previewObserver.disconnect(); // rows of the last render that never scrolled into view are gone
   const list = h("ul", { className: viewMode === "grid" ? "items grid" : "items", "aria-label": "Items" });
-  for (const item of items) list.append(renderItem(item));
-  if (!items.length && status !== "failed")
-    list.append(h("li", { className: "empty" }, status === "loading" ? "Loading…" : "This folder is empty"));
+  const note = h("div", { className: "search-note" });
+  const s = share!;
+  const selectButton = edit && h("button", { onclick: () => ((selected = selected ? null : new Set()), renderBrowser()) }, selected ? "Done" : "Select");
+
+  /** Folder rows, or the search results while text is typed. */
+  const fill = () => {
+    previewObserver.disconnect(); // rows of the last fill that never scrolled into view are gone
+    const q = query();
+    if (selectButton) selectButton.hidden = !!q;
+    note.replaceChildren();
+    if (!q) {
+      list.replaceChildren(...items.map((i) => renderItem(i)));
+      if (!items.length && status !== "failed")
+        list.append(h("li", { className: "empty" }, status === "loading" ? "Loading…" : "This folder is empty"));
+      return;
+    }
+    const tree = trees.get(s.id);
+    const { shown, total } = tree ? filterHits(tree.hits, q) : { shown: [], total: 0 };
+    list.replaceChildren(...shown.map((hit) => renderItem(hit.item, hit)));
+    const line = (text: string) => note.append(h("p", {}, text));
+    if (!tree || (!tree.done && !tree.error)) line(`Loading folders… (${tree?.hits.length ?? 0} so far)`);
+    if (tree?.error) note.append(h("p", { className: "error" }, `Couldn't load all folders: ${errorText(tree.error)} `, h("button", { onclick: walk }, "Retry")));
+    if (tree?.done && !total) line("No folders match");
+    if (total > shown.length) line(`Showing ${shown.length} of ${total} — type more to narrow`);
+  };
+  /** Loads the link's folder tree, or the part a failure left out. */
+  const walk = () => {
+    let tree = trees.get(s.id);
+    if (!tree) trees.set(s.id, (tree = createTree((id) => graph.listChildren(s.driveId, id, WALK_QUERY), path[0])));
+    void tree.run(() => fillResults?.()); // fill reads the tree of the link on screen, so an old tree or link shows nothing
+    fill();
+  };
+
+  const top = path.length === 1;
+  fillResults = top ? fill : null;
+  const searchField =
+    top &&
+    !selected &&
+    h("input", {
+      type: "search",
+      "aria-label": "Search folders",
+      placeholder: "Search folders",
+      autocomplete: "off",
+      value: queries.get(s.id) ?? "",
+      onfocus: walk,
+      oninput: (e: Event) => (queries.set(s.id, (e.target as HTMLInputElement).value), fill()),
+    });
+  fill();
+  if (query() && !trees.get(s.id)?.done) walk(); // e.g. Back to kept results after a change cleared the tree
 
   const filePicker = (label: string, folder: boolean) => {
     const input = h("input", { type: "file", multiple: true, hidden: true, onchange: () => upload([...(input.files ?? [])]) });
@@ -479,10 +541,11 @@ function renderBrowser() {
         },
         viewMode === "grid" ? "List" : "Grid",
       ),
-      edit && h("button", { onclick: () => ((selected = selected ? null : new Set()), renderBrowser()) }, selected ? "Done" : "Select"),
+      selectButton,
       h("button", { "aria-label": "Menu", onclick: menu }, "☰"),
     ),
     edit ? "" : h("p", { className: "banner" }, "View-only link: you can browse but not change anything."),
+    searchField ? h("div", { className: "search" }, searchField, note) : "",
     list,
     uploads,
     bar ?? "",

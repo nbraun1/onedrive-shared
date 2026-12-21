@@ -1331,3 +1331,158 @@ test.describe("folder previews", () => {
     await expect(page.locator("#toast")).toBeHidden();
   });
 });
+
+test.describe("folder search", () => {
+  const search = (page: Page) => page.getByRole("searchbox", { name: "Search folders" });
+  const results = (page: Page) => page.getByRole("list", { name: "Items" }).getByRole("listitem");
+  const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+  const node = (drive: Drive, name: string) => [...drive.nodes.values()].find((n) => n.name === name)!;
+  const walked = (drive: Drive) => Object.values(drive.state.walkCalls).reduce((a, b) => a + b, 0);
+
+  test("filters folders across the whole tree while typing", async ({ page }) => {
+    await boot(page);
+    await addLink(page, EDIT_LINK);
+    await search(page).fill("inn");
+    await expect(results(page)).toHaveCount(1);
+    await expect(results(page).first()).toContainText("Inner");
+    await expect(results(page).first()).toContainText("Alpha › Inner");
+    await expect(button(page, "readme.txt")).toHaveCount(0);
+    await expect(button(page, "Beta")).toHaveCount(0);
+    await search(page).fill("DEEP");
+    await expect(button(page, "Deep")).toBeVisible();
+    await search(page).fill("");
+    await expect(button(page, "readme.txt")).toBeVisible();
+    await button(page, "Alpha").click();
+    await expect(button(page, "Gallery")).toBeVisible();
+    await expect(search(page)).toHaveCount(0);
+  });
+
+  test("matches without accents and in any word order", async ({ page }) => {
+    const drive = await boot(page);
+    drive.add("Über", node(drive, "Beta").id, true);
+    drive.add("Trip 2024", node(drive, "Beta").id, true);
+    await addLink(page, EDIT_LINK);
+    await search(page).fill("uber");
+    await expect(button(page, "Über")).toBeVisible();
+    await search(page).fill("2024 trip");
+    await expect(button(page, "Trip 2024")).toBeVisible();
+    await search(page).fill("zzz");
+    await expect(page.getByText("No folders match")).toBeVisible();
+  });
+
+  test("a result opens with its path and Back walks up to the kept results", async ({ page }) => {
+    await boot(page);
+    await addLink(page, EDIT_LINK);
+    await search(page).fill("deep");
+    await button(page, "Deep").click();
+    await expect(crumbs(page).getByRole("button")).toHaveText(["Friend's folder", "Alpha", "Many", "Deep"]);
+    await expect(button(page, "deep.txt")).toBeVisible();
+    await page.goBack();
+    await expect(crumbs(page).getByRole("button")).toHaveText(["Friend's folder", "Alpha", "Many"]);
+    await page.goBack();
+    await expect(crumbs(page).getByRole("button")).toHaveText(["Friend's folder", "Alpha"]);
+    await page.goBack();
+    await expect(search(page)).toHaveValue("deep");
+    await expect(button(page, "Deep")).toBeVisible();
+  });
+
+  test("loads the tree once and hides actions while searching", async ({ page }) => {
+    const drive = await boot(page);
+    await addLink(page, EDIT_LINK);
+    await search(page).fill("a");
+    await expect(button(page, "Alpha")).toBeVisible();
+    await expect(page.getByText("Loading folders")).toHaveCount(0);
+    await expect(button(page, "Select")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Actions for/ })).toHaveCount(0);
+    const before = walked(drive);
+    expect(before).toBeGreaterThan(0);
+    await search(page).fill("");
+    await expect(button(page, "Select")).toBeVisible();
+    await search(page).fill("a");
+    await expect(button(page, "Alpha")).toBeVisible();
+    expect(walked(drive)).toBe(before);
+  });
+
+  test("shows progress while loading the folders", async ({ page }) => {
+    const drive = await boot(page);
+    await addLink(page, EDIT_LINK);
+    drive.state.delayMs = 300;
+    await search(page).fill("deep");
+    await expect(page.getByText(/Loading folders… \(\d+ so far\)/)).toBeVisible();
+    await expect(button(page, "Deep")).toBeVisible();
+    await expect(page.getByText("Loading folders")).toHaveCount(0);
+  });
+
+  test("keeps what it found when a folder fails, and Retry loads the rest", async ({ page }) => {
+    const drive = await boot(page);
+    drive.state.failWalk = "Many";
+    await addLink(page, EDIT_LINK);
+    await search(page).fill("e");
+    await expect(page.getByText("Couldn't load all folders: Walk exploded")).toBeVisible();
+    await expect(button(page, "Inner")).toBeVisible();
+    await expect(button(page, "Deep")).toHaveCount(0);
+    drive.state.failWalk = "";
+    await button(page, "Retry").click();
+    await expect(button(page, "Deep")).toBeVisible();
+    await expect(page.getByText("Couldn't load all folders")).toHaveCount(0);
+  });
+
+  test("shows at most 200 results", async ({ page }) => {
+    const drive = await boot(page);
+    for (let i = 0; i < 205; i++) drive.add(`x${String(i).padStart(3, "0")}`, node(drive, "Beta").id, true);
+    await addLink(page, EDIT_LINK);
+    await search(page).fill("x");
+    await expect(page.getByText("Showing 200 of 205 — type more to narrow")).toBeVisible();
+    await expect(results(page)).toHaveCount(200);
+  });
+
+  test("a rename in the app reloads the tree", async ({ page }) => {
+    await boot(page);
+    await addLink(page, EDIT_LINK);
+    await search(page).fill("inner");
+    await button(page, "Inner").click();
+    await page.goBack();
+    await expect(crumbs(page).getByRole("button")).toHaveText(["Friend's folder", "Alpha"]);
+    await page.getByRole("button", { name: "Actions for Inner" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Rename" }).click();
+    await page.getByRole("textbox", { name: "Name", exact: true }).fill("Innen");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(button(page, "Innen")).toBeVisible();
+    await page.goBack();
+    await expect(search(page)).toHaveValue("inner");
+    await expect(page.getByText("No folders match")).toBeVisible();
+    await search(page).fill("innen");
+    await expect(button(page, "Innen")).toBeVisible();
+  });
+
+  test("typing is not interrupted by the background check", async ({ page }) => {
+    const drive = await boot(page);
+    await addLink(page, EDIT_LINK);
+    await button(page, "Alpha").click();
+    await expect(button(page, "Gallery")).toBeVisible();
+    node(drive, "readme.txt").name = "readme2.txt"; // the background check's answer differs
+    drive.state.delayMs = 500;
+    const before = drive.state.listCalls["Friend's folder"];
+    await page.goBack();
+    await search(page).click();
+    await page.keyboard.type("inn");
+    await expect.poll(() => drive.state.listCalls["Friend's folder"]).toBe(before + 1);
+    await page.waitForTimeout(300); // the answer has been handled
+    await expect(search(page)).toBeFocused();
+    await expect(search(page)).toHaveValue("inn");
+  });
+
+  test("results from another link never show up", async ({ page }) => {
+    const drive = await boot(page);
+    drive.state.slowFolder = "Alpha";
+    await addLink(page, EDIT_LINK);
+    await search(page).click(); // starts loading; Alpha answers late
+    await openLinks(page);
+    await addLink(page, OTHER_LINK);
+    await expect(crumbs(page)).toContainText("Beta");
+    await search(page).fill("inner");
+    await page.waitForTimeout(1700); // the first link's slow answer has arrived
+    await expect(page.getByText("No folders match")).toBeVisible();
+    await expect(button(page, "Inner")).toHaveCount(0);
+  });
+});

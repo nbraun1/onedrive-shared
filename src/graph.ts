@@ -89,9 +89,9 @@ export function createGraph(getToken: GetToken, fetchFn: typeof fetch = (...a) =
       return { item: root, canEdit: !!perm.roles?.includes("write") };
     },
 
-    async listChildren(driveId: string, id: string): Promise<DriveItem[]> {
+    async listChildren(driveId: string, id: string, query = "$top=200&$expand=thumbnails"): Promise<DriveItem[]> {
       const items: DriveItem[] = [];
-      let next: string | undefined = `${item(driveId, id)}/children?$top=200&$expand=thumbnails`;
+      let next: string | undefined = `${item(driveId, id)}/children?${query}`;
       while (next) {
         const page: { value: DriveItem[]; "@odata.nextLink"?: string } = await call(next);
         items.push(...page.value);

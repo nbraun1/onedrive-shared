@@ -22,6 +22,7 @@ button, .button, input {
   background: var(--field); color: var(--fg); padding: 0 14px;
 }
 button, .button { cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+button[hidden] { display: none; }
 button:disabled { opacity: 0.4; cursor: default; }
 .primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .danger { color: var(--danger); }
@@ -143,3 +144,9 @@ dialog.lock > * { max-width: 420px; margin-inline: auto; }
 .items.grid input[type="checkbox"] { position: absolute; top: 6px; left: 6px; z-index: 1; }
 .items.grid .more { position: absolute; top: 0; right: 0; z-index: 1; color: #fff; text-shadow: 0 0 4px #000; }
 .items.grid .empty { grid-column: 1 / -1; }
+
+.search { padding: 8px 12px 0; }
+.search input { width: 100%; }
+.search-note p { margin: 6px 4px; color: var(--muted); }
+.search-note p.error { color: var(--danger); }
+.search-note button { min-height: 32px; margin-left: 8px; }

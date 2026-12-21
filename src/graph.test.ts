@@ -67,6 +67,14 @@ describe("listChildren", () => {
   });
 });
 
+describe("listChildren with a custom query", () => {
+  it("asks only for what the folder search needs", async () => {
+    const f = fakeFetch(json({ value: [] }));
+    await createGraph(tokens(), f.fn).listChildren("d", "f", "$top=200&$select=id,name,folder,lastModifiedDateTime");
+    expect(f.calls[0].url).toBe(`${G}/drives/d/items/f/children?$top=200&$select=id,name,folder,lastModifiedDateTime`);
+  });
+});
+
 describe("listNewest", () => {
   it("asks for the newest 20 with thumbnails, without paging", async () => {
     const f = fakeFetch(json({ value: [{ id: "1" }], "@odata.nextLink": `${G}/next?p=2` }));

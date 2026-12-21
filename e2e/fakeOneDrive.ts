@@ -40,7 +40,7 @@ export async function fakeOneDrive(page: Page) {
   add("deep.txt", add("Deep", many.id, true).id, false);
   const beta = [...nodes.values()].find((n) => n.name === "Beta")!;
 
-  const state = { failList: false, failUploadName: "", delayMs: 0, slowFolder: "", dlDelayMs: 0, failDownloadUrl: false, dlResponse: null as null | { status: number; body: unknown }, dlCalls: 0, itemGets: 0, listCalls: {} as Record<string, number>, previewCalls: {} as Record<string, number>, failPreview: false, listingUrls: true, noThumbs: false, dlFileDelayMs: 0, failOriginal: "", mimeOf: {} as Record<string, string>, dlRequests: [] as { url: string; range?: string }[] };
+  const state = { failList: false, failUploadName: "", delayMs: 0, slowFolder: "", dlDelayMs: 0, failDownloadUrl: false, dlResponse: null as null | { status: number; body: unknown }, dlCalls: 0, itemGets: 0, listCalls: {} as Record<string, number>, previewCalls: {} as Record<string, number>, failPreview: false, walkCalls: {} as Record<string, number>, failWalk: "", listingUrls: true, noThumbs: false, dlFileDelayMs: 0, failOriginal: "", mimeOf: {} as Record<string, string>, dlRequests: [] as { url: string; range?: string }[] };
   const children = (id: string) => [...nodes.values()].filter((n) => n.parent === id);
   const exists = (parent: string, name: string, except?: string) =>
     children(parent).some((n) => n.name.toLowerCase() === name.toLowerCase() && n.id !== except);
@@ -94,6 +94,14 @@ export async function fakeOneDrive(page: Page) {
           if (state.failPreview) return json(route, { error: { code: "invalidRequest", message: "Invalid request" } }, 400);
           const newest = children(m[1]).sort((a, b) => (b.modified ?? "").localeCompare(a.modified ?? ""));
           return json(route, { value: newest.slice(0, Number(url.searchParams.get("$top") ?? 200)).map(dto) });
+        }
+        if (url.searchParams.has("$select")) {
+          // the folder search walking the tree
+          state.walkCalls[folderName] = (state.walkCalls[folderName] ?? 0) + 1;
+          const value = children(m[1]).map(dto);
+          if (folderName === state.slowFolder) await new Promise((r) => setTimeout(r, 1500));
+          if (folderName === state.failWalk) return json(route, { error: { code: "generalException", message: "Walk exploded" } }, 500);
+          return json(route, { value });
         }
         state.listCalls[folderName] = (state.listCalls[folderName] ?? 0) + 1;
         const value = children(m[1]).map(dto); // the answer as of the request, like a real slow response
