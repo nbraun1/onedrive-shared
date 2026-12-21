@@ -105,6 +105,9 @@ export function openViewer(graph: Graph, driveId: string, files: DriveItem[], st
   const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   const mouse = window.matchMedia?.("(hover: hover) and (pointer: fine)").matches; // desktop zoom; phones pinch the page
   let zoom = { s: 1, x: 0, y: 0 }; // x/y: pan in px from the centre
+  const prefs = loadVideoPrefs();
+  let outside = false; // the bars' state for files that aren't videos, kept while videos use their own
+  let wasVideo = false;
 
   const title = h("span", { className: "title" });
   const counter = h("span", { className: "counter" });
@@ -117,8 +120,9 @@ export function openViewer(graph: Graph, driveId: string, files: DriveItem[], st
   const zoomOut = h("button", { "aria-label": "Zoom out", onclick: () => zoomTo(zoom.s / ZOOM_STEP) }, "−");
   const zoomIn = h("button", { "aria-label": "Zoom in", onclick: () => zoomTo(zoom.s * ZOOM_STEP) }, "+");
   const fit = h("button", { "aria-label": "Fit", onclick: () => zoomTo(1) }, "Fit");
+  const fullScreen = h("button", { onclick: () => d.classList.add("immersive") }, "Full screen");
   const d = dialog(
-    h("div", { className: "bar" }, title, counter, mouse && zoomOut, mouse && zoomIn, mouse && fit, save, h("button", { onclick: openInOneDrive }, "Open in OneDrive"), h("button", { onclick: () => d.close() }, "Close")),
+    h("div", { className: "bar" }, title, counter, mouse && zoomOut, mouse && zoomIn, mouse && fit, fullScreen, save, h("button", { onclick: openInOneDrive }, "Open in OneDrive"), h("button", { onclick: () => d.close() }, "Close")),
     stage,
     prev,
     next,
@@ -215,11 +219,16 @@ export function openViewer(graph: Graph, driveId: string, files: DriveItem[], st
     } else if (kind === "video" || kind === "audio") {
       const media = h(kind, { controls: true, playsInline: true, preload: "none" });
       if (kind === "video" && poster) media.setAttribute("poster", poster);
+      if (kind === "video") media.loop = prefs.loop;
       media.onerror = () =>
         slide.replaceChildren(message(["Can't show this file here", `${kind === "video" ? "Video" : "Audio"} could not be played (code ${media.error?.code ?? "?"})`]));
       slide.append(media);
       urlFor(item).then(
-        (u) => live() && (media.src = u),
+        (u) => {
+          if (!live()) return;
+          media.src = u;
+          if (slide.classList.contains("current")) autoplay(media);
+        },
         (e) => live() && slide.replaceChildren(message(["Can't show this file here", `Download link: ${describe(e)}`])),
       );
     } else slide.append(h("p", { className: "hint" }, item.name)); // text loads only when it becomes current
@@ -238,6 +247,16 @@ export function openViewer(graph: Graph, driveId: string, files: DriveItem[], st
     } catch (e) {
       if (my === seq) slide.replaceChildren(message(["Can't show this file here", `Text: ${describe(e)}`]));
     }
+  }
+
+  /** Autoplay; a browser that refuses sound without a tap gets one muted try. */
+  function autoplay(media: HTMLMediaElement) {
+    if (!(media instanceof HTMLVideoElement) || !prefs.autoplay) return;
+    media.play().catch((e) => {
+      if (e?.name !== "NotAllowedError") return;
+      media.muted = true;
+      media.play().catch(() => {});
+    });
   }
 
   function drop(i: number) {
@@ -270,8 +289,11 @@ export function openViewer(graph: Graph, driveId: string, files: DriveItem[], st
       slide.inert = i !== index;
       slide.querySelectorAll("video, audio").forEach((m) => {
         const media = m as HTMLMediaElement;
-        if (i === index) media.preload = "metadata";
-        else media.pause();
+        if (i !== index) media.pause();
+        else {
+          media.preload = "metadata";
+          if (media.src) autoplay(media); // a neighbour whose link arrived before it became current
+        }
       });
     }
     for (const i of slideWindow(index, files.length, 2))
@@ -292,6 +314,12 @@ export function openViewer(graph: Graph, driveId: string, files: DriveItem[], st
     prev.disabled = index === 0;
     next.disabled = index === files.length - 1;
     if (viewKind(item) === "text" && !current.querySelector("pre, .hint button")) loadText(index, current);
+    const isVideo = viewKind(item) === "video";
+    if (isVideo && !wasVideo) outside = d.classList.contains("immersive");
+    if (isVideo) d.classList.toggle("immersive", prefs.fullscreen);
+    else if (wasVideo) d.classList.toggle("immersive", outside);
+    wasVideo = isVideo;
+    fullScreen.hidden = !isVideo;
     d.classList.toggle("photo", viewKind(item) === "image"); // photos take every touch: the app pinches and pans them
     applyZoom();
   }

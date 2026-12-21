@@ -1231,6 +1231,7 @@ test.describe("desktop zoom", () => {
 
   test("a zoomed video hides its controls and Space plays it", async ({ page }) => {
     await page.addInitScript(() => {
+      localStorage.setItem("video", '{"autoplay":false}'); // only Space may start it here
       const w = window as unknown as { plays: number };
       w.plays = 0;
       HTMLMediaElement.prototype.play = function () {
@@ -1555,5 +1556,114 @@ test.describe("video settings", () => {
     await expect(box("Play automatically")).toBeChecked();
     await expect(box("Repeat")).not.toBeChecked();
     await expect(box("Full screen")).toBeChecked();
+  });
+});
+
+test.describe("video playback", () => {
+  // The test clip can't really play in Chromium: record what play() was asked to do, at the time it was asked.
+  async function stubPlay(page: Page, refusals = 0, prefs?: object) {
+    await page.addInitScript(
+      ([n, p]) => {
+        let left = n as number;
+        if (p) localStorage.setItem("video", JSON.stringify(p));
+        const w = window as unknown as { __plays: { muted: boolean; loop: boolean }[] };
+        w.__plays = [];
+        HTMLMediaElement.prototype.play = function () {
+          w.__plays.push({ muted: this.muted, loop: this.loop });
+          return left-- > 0 ? Promise.reject(new DOMException("no", "NotAllowedError")) : Promise.resolve();
+        };
+      },
+      [refusals, prefs ?? null] as const,
+    );
+  }
+  const plays = (page: Page) => page.evaluate(() => (window as unknown as { __plays: unknown[] }).__plays);
+  const full = (page: Page) => viewer(page).evaluate((d) => d.classList.contains("immersive"));
+  const open = (page: Page, name: string) => page.getByRole("button", { name, exact: true }).click();
+
+  test("an opened video plays by itself and repeats", async ({ page }) => {
+    await stubPlay(page);
+    await gallery(page);
+    await open(page, "clip.mp4");
+    await expect.poll(() => plays(page)).toEqual([{ muted: false, loop: true }]);
+  });
+
+  test("with play off it waits", async ({ page }) => {
+    await stubPlay(page, 0, { autoplay: false });
+    await gallery(page);
+    await open(page, "clip.mp4");
+    await page.waitForTimeout(300);
+    expect(await plays(page)).toEqual([]);
+  });
+
+  test("with repeat off it plays once", async ({ page }) => {
+    await stubPlay(page, 0, { loop: false });
+    await gallery(page);
+    await open(page, "clip.mp4");
+    await expect.poll(() => plays(page)).toEqual([{ muted: false, loop: false }]);
+  });
+
+  test("refused with sound, it plays muted", async ({ page }) => {
+    await stubPlay(page, 1);
+    await gallery(page);
+    await open(page, "clip.mp4");
+    await expect.poll(() => plays(page)).toEqual([{ muted: false, loop: true }, { muted: true, loop: true }]);
+  });
+
+  test("refused muted too, it stops trying", async ({ page }) => {
+    await stubPlay(page, 5);
+    await gallery(page);
+    await open(page, "clip.mp4");
+    await expect.poll(async () => ((await plays(page)) as unknown[]).length).toBe(2);
+    await page.waitForTimeout(300);
+    expect(((await plays(page)) as unknown[]).length).toBe(2);
+  });
+
+  test("a video swiped to plays", async ({ page }) => {
+    await stubPlay(page);
+    await gallery(page);
+    await open(page, "notes.txt");
+    await expect(viewer(page)).toContainText("2 / 5");
+    await page.waitForTimeout(300);
+    expect(await plays(page)).toEqual([]);
+    await page.keyboard.press("ArrowLeft");
+    await expect(viewer(page)).toContainText("1 / 5");
+    await expect.poll(() => plays(page)).toEqual([{ muted: false, loop: true }]);
+  });
+
+  test("audio does not play by itself", async ({ page }) => {
+    await stubPlay(page);
+    await gallery(page);
+    await open(page, "song.wav");
+    await page.waitForTimeout(300);
+    expect(await plays(page)).toEqual([]);
+  });
+
+  test("full screen by default hides the bar for videos only", async ({ page }) => {
+    await stubPlay(page, 0, { fullscreen: true });
+    await gallery(page);
+    await open(page, "notes.txt");
+    expect(await full(page)).toBe(false);
+    await page.keyboard.press("ArrowLeft");
+    await expect.poll(() => full(page)).toBe(true);
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(() => full(page)).toBe(false);
+  });
+
+  test("the Full screen button works for this video only", async ({ page }) => {
+    await stubPlay(page);
+    await gallery(page);
+    await open(page, "clip.mp4");
+    const button = viewer(page).getByRole("button", { name: "Full screen" });
+    expect(await full(page)).toBe(false);
+    await button.click();
+    await expect.poll(() => full(page)).toBe(true);
+    await page.keyboard.press("ArrowRight");
+    await expect(viewer(page)).toContainText("2 / 5");
+    await expect.poll(() => full(page)).toBe(false);
+    await expect(button).toBeHidden();
+    await page.keyboard.press("ArrowLeft");
+    await expect(viewer(page)).toContainText("1 / 5");
+    expect(await full(page)).toBe(false);
+    await expect(button).toBeVisible();
   });
 });
