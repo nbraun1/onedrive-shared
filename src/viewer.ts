@@ -390,7 +390,7 @@ export function openViewer(graph: Graph, driveId: string, files: DriveItem[], st
     if (e.pointerType === "touch") touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     // while the browser still zooms the page (.zoomed), two fingers are its pinch
     if (touches.size === 2 && d.classList.contains("photo") && !d.classList.contains("zoomed") && zoomable().length) {
-      if (drag?.horizontal) setTrack(0, true);
+      if (drag?.dx) setTrack(0, true);
       drag = null;
       pinch = { ...pair(), z: { ...zoom } };
       return;
@@ -427,7 +427,7 @@ export function openViewer(graph: Graph, driveId: string, files: DriveItem[], st
     if (!drag || e.pointerId !== drag.id) return;
     if (e.pointerType === "mouse" && !e.buttons) {
       // released where the stage didn't see it (e.g. over the bar): don't follow a hovering mouse
-      if (drag.horizontal) setTrack(0, true);
+      if (drag.dx) setTrack(0, true);
       drag = null;
       return;
     }
@@ -435,13 +435,18 @@ export function openViewer(graph: Graph, driveId: string, files: DriveItem[], st
     const dy = e.clientY - drag.y;
     if (drag.pan) {
       if (drag.horizontal === null && Math.abs(dx) + Math.abs(dy) > 8) {
-        drag.horizontal = false; // moved: not a tap, and never a swipe
+        drag.horizontal = false; // moved: not a tap
         stage.setPointerCapture?.(e.pointerId);
       }
       if (drag.horizontal === false) {
         zoom.x = drag.pan.x + dx;
         zoom.y = drag.pan.y + dy;
         applyZoom();
+        // what the photo's edge cut off moves the track: past the edge the neighbour slides in, as in Photos
+        const over = drag.pan.x + dx - zoom.x;
+        const edge = (over > 0 && index === 0) || (over < 0 && index === files.length - 1);
+        drag.dx = edge ? over / 3 : over;
+        setTrack(drag.dx, false);
       }
       return;
     }
@@ -464,7 +469,7 @@ export function openViewer(graph: Graph, driveId: string, files: DriveItem[], st
       if (!(e.target as Element).closest("button, a, .text")) d.classList.toggle("immersive");
       return;
     }
-    if (!horizontal) return;
+    if (!horizontal && !dx) return;
     if (Math.abs(dx) > stage.clientWidth * 0.2) step(dx < 0 ? 1 : -1);
     else setTrack(0, true);
   });

@@ -966,6 +966,49 @@ test.describe("pinching a photo on a phone", () => {
     await expect(viewer(page)).toContainText("4 / 5"); // zoomed: no swipe to the next file
   });
 
+  /** How far the zoomed photo can still pan left before its right edge reaches the stage's. */
+  const roomLeft = (page: Page) =>
+    original(page).evaluate((img: HTMLImageElement) => {
+      const track = img.closest(".track")!;
+      const m = /translate\((-?[\d.]+)px, -?[\d.]+px\) scale\(([\d.]+)\)/.exec(img.style.transform)!;
+      const fit = Math.min(track.clientWidth / img.naturalWidth, track.clientHeight / img.naturalHeight);
+      return { room: (Number(m[2]) * img.naturalWidth * fit - track.clientWidth) / 2 + Number(m[1]), width: track.clientWidth };
+    });
+  const trackX = (page: Page) => viewer(page).locator(".track").evaluate((el) => (el as HTMLElement).style.transform);
+
+  test("a zoomed photo dragged past its edge goes to the next one at fit", async ({ page }) => {
+    await portrait(page);
+    const c = await pinch(page, 100, 200);
+    const { room, width } = await roomLeft(page);
+    await drag(page, { x: c.x + 100, y: c.y }, -room, 0); // to the edge, then past it (not from the › button)
+    await drag(page, { x: c.x + 100, y: c.y }, -width * 0.4, 0);
+    await expect(viewer(page)).toContainText("5 / 5");
+    await page.keyboard.press("ArrowLeft"); // 5 is audio: back on the photo, it is at fit
+    await expect(viewer(page)).toContainText("4 / 5");
+    expect(await zoomOf(page)).toBeNull();
+  });
+
+  test("a short drag past the edge springs back and stays zoomed", async ({ page }) => {
+    await portrait(page);
+    const c = await pinch(page, 100, 200);
+    const { room, width } = await roomLeft(page);
+    await drag(page, { x: c.x + 100, y: c.y }, -room, 0);
+    await drag(page, { x: c.x + 100, y: c.y }, -width * 0.1, 0);
+    await page.waitForTimeout(300);
+    await expect(viewer(page)).toContainText("4 / 5");
+    expect((await zoomOf(page))!.s).toBeCloseTo(2, 1);
+    expect(await trackX(page)).toMatch(/^(translateX\(0px\))?$/);
+  });
+
+  test("a zoomed photo dragged past its left edge goes back to the previous file", async ({ page }) => {
+    await portrait(page);
+    const c = await pinch(page, 100, 200);
+    const { room, width } = await roomLeft(page);
+    await drag(page, { x: c.x - 100, y: c.y }, room, 0); // centred: as much room to the right
+    await drag(page, { x: c.x - 100, y: c.y }, width * 0.4, 0);
+    await expect(viewer(page)).toContainText("3 / 5");
+  });
+
   test("a release the stage never saw doesn't turn the next touch into a pinch", async ({ page }) => {
     await portrait(page);
     await viewer(page).locator(".stage").evaluate((el) =>
@@ -1078,8 +1121,8 @@ test.describe("desktop zoom", () => {
     for (let i = 0; i < 10; i++) await page.keyboard.press("+");
     const box = (await viewer(page).locator(".stage").boundingBox())!;
     const y = box.y + box.height / 2;
-    for (let i = 0; i < 4; i++) {
-      // the browser only reports moves inside the window: drag across it several times
+    for (let i = 0; i < 2; i++) {
+      // the browser only reports moves inside the window: drag across it twice, past the edge by less than a swipe
       await page.mouse.move(box.x + box.width * 0.8, y); // not on the › button over the edge
       await page.mouse.down();
       await page.mouse.move(box.x + box.width * 0.2, y, { steps: 5 });
