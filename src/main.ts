@@ -21,6 +21,7 @@ let selected: Set<string> | null = null; // null = not in select mode
 let status: "loading" | "failed" | "ready" = "loading";
 let busy = false; // a batch move/delete is running
 let listedAt = 0; // when `items` was fetched; download URLs in it expire
+let viewMode: "list" | "grid" = localStorage.getItem("view") === "grid" ? "grid" : "list";
 // Folders already seen, shown at once when going back and then checked in the background.
 const cache = new Map<string, { items: DriveItem[]; listedAt: number }>();
 const cacheKey = (folderId: string) => `${share!.driveId}:${folderId}`;
@@ -373,6 +374,39 @@ function view(item: DriveItem) {
   d.addEventListener("close", () => (history.state as Nav | null)?.viewer && history.back());
 }
 
+/** One row (list view) or tile (grid view); `subtitle` replaces the size/date line. */
+function renderItem(item: DriveItem, subtitle?: string): HTMLLIElement {
+  const edit = share!.canEdit;
+  const grid = viewMode === "grid";
+  const kind = viewKind(item);
+  const meta = subtitle ?? `${isFolder(item) ? `${item.folder!.childCount ?? 0} items` : formatSize(item.size)} · ${new Date(item.lastModifiedDateTime ?? "").toLocaleDateString()}`;
+  const icon = h("span", { className: "icon" }, isFolder(item) ? "📁" : "📄");
+  const thumb = item.thumbnails?.[0]?.[grid ? "large" : "small"]?.url;
+  if (thumb) icon.replaceChildren(h("img", { src: thumb, alt: "", loading: "lazy", onerror: () => icon.replaceChildren("📄") }));
+  const main = h(
+    "button",
+    {
+      className: "open",
+      "aria-label": item.name,
+      onclick: () => (isFolder(item) ? goDown([...path, { id: item.id, name: item.name }]) : view(item)),
+    },
+    icon,
+    h("span", { className: "name" }, item.name, !grid && h("small", {}, meta)),
+  );
+  const sel = selected;
+  const lead = sel
+    ? h("input", {
+        type: "checkbox",
+        "aria-label": item.name,
+        checked: sel.has(item.id),
+        onchange: (e: Event) => ((e.target as HTMLInputElement).checked ? sel.add(item.id) : sel.delete(item.id), renderBrowser()),
+      })
+    : null;
+  const more = edit && !sel ? h("button", { className: "more", "aria-label": `Actions for ${item.name}`, onclick: () => actionSheet(item) }, "⋯") : null;
+  const media = kind === "image" || kind === "video";
+  return h("li", { className: [media && "media", kind === "video" && "video"].filter(Boolean).join(" ") }, lead, main, more);
+}
+
 function renderBrowser() {
   const edit = share!.canEdit;
   const crumbs = h(
@@ -380,34 +414,8 @@ function renderBrowser() {
     { className: "crumbs", "aria-label": "Path" },
     ...path.map((c, i) => h("button", { onclick: () => goUp(path.length - 1 - i) }, c.name)),
   );
-  const list = h("ul", { className: "items", "aria-label": "Items" });
-  for (const item of items) {
-    const meta = `${isFolder(item) ? `${item.folder!.childCount ?? 0} items` : formatSize(item.size)} · ${new Date(item.lastModifiedDateTime ?? "").toLocaleDateString()}`;
-    const icon = h("span", { className: "icon" }, isFolder(item) ? "📁" : "📄");
-    const thumb = item.thumbnails?.[0]?.small?.url;
-    if (thumb) icon.replaceChildren(h("img", { src: thumb, alt: "", loading: "lazy", onerror: () => icon.replaceChildren("📄") }));
-    const main = h(
-      "button",
-      {
-        className: "open",
-        "aria-label": item.name,
-        onclick: () => (isFolder(item) ? goDown([...path, { id: item.id, name: item.name }]) : view(item)),
-      },
-      icon,
-      h("span", { className: "name" }, item.name, h("small", {}, meta)),
-    );
-    const sel = selected;
-    const lead = sel
-      ? h("input", {
-          type: "checkbox",
-          "aria-label": item.name,
-          checked: sel.has(item.id),
-          onchange: (e: Event) => ((e.target as HTMLInputElement).checked ? sel.add(item.id) : sel.delete(item.id), renderBrowser()),
-        })
-      : null;
-    const more = edit && !sel ? h("button", { className: "more", "aria-label": `Actions for ${item.name}`, onclick: () => actionSheet(item) }, "⋯") : null;
-    list.append(h("li", {}, lead, main, more));
-  }
+  const list = h("ul", { className: viewMode === "grid" ? "items grid" : "items", "aria-label": "Items" });
+  for (const item of items) list.append(renderItem(item));
   if (!items.length && status !== "failed")
     list.append(h("li", { className: "empty" }, status === "loading" ? "Loading…" : "This folder is empty"));
 
@@ -439,6 +447,18 @@ function renderBrowser() {
       "header",
       {},
       crumbs,
+      h(
+        "button",
+        {
+          "aria-label": viewMode === "grid" ? "Show as list" : "Show as grid",
+          onclick: () => {
+            viewMode = viewMode === "grid" ? "list" : "grid";
+            localStorage.setItem("view", viewMode);
+            renderBrowser();
+          },
+        },
+        viewMode === "grid" ? "List" : "Grid",
+      ),
       edit && h("button", { onclick: () => ((selected = selected ? null : new Set()), renderBrowser()) }, selected ? "Done" : "Select"),
       h("button", { "aria-label": "Menu", onclick: menu }, "☰"),
     ),

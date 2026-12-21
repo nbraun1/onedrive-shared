@@ -1254,3 +1254,42 @@ test.describe("desktop zoom", () => {
     expect(await transform(page, "video")).toBe("");
   });
 });
+
+test.describe("grid view", () => {
+  const list = (page: Page) => page.getByRole("list", { name: "Items" });
+  const row = (page: Page, name: string) => list(page).getByRole("listitem").filter({ has: page.getByRole("button", { name, exact: true }) });
+
+  test("switches to a grid of large tiles and remembers it", async ({ page }) => {
+    await gallery(page);
+    await page.getByRole("button", { name: "Show as grid" }).click();
+    await expect(list(page)).toHaveClass(/\bgrid\b/);
+    await expect(page.getByRole("button", { name: "photo1.jpg", exact: true })).toBeVisible();
+    await expect(row(page, "photo1.jpg").locator(".name")).toBeHidden();
+    await expect(row(page, "photo1.jpg").locator("img")).toHaveAttribute("src", /\?s=large$/);
+    await expect(row(page, "doc.pdf")).toContainText("doc.pdf");
+    await expect(row(page, "doc.pdf").locator(".name")).toBeVisible();
+    await expect(row(page, "clip.mp4")).toHaveClass(/\bvideo\b/);
+    await page.reload();
+    await expect(list(page)).toHaveClass(/\bgrid\b/);
+    await page.getByRole("button", { name: "Show as list" }).click();
+    await expect(list(page)).not.toHaveClass(/\bgrid\b/);
+    await expect(row(page, "photo1.jpg").locator("img")).not.toHaveAttribute("src", /\?s=/);
+    await expect(row(page, "photo1.jpg").locator(".name")).toBeVisible();
+  });
+
+  test("a stored unknown view falls back to the list", async ({ page }) => {
+    await boot(page, () => localStorage.setItem("view", "bogus"));
+    await addLink(page, EDIT_LINK);
+    await expect(page.getByRole("button", { name: "Show as grid" })).toBeVisible();
+    await expect(list(page)).not.toHaveClass(/\bgrid\b/);
+  });
+
+  test("select mode works on tiles", async ({ page }) => {
+    await gallery(page);
+    await page.getByRole("button", { name: "Show as grid" }).click();
+    await page.getByRole("button", { name: "Select" }).click();
+    await page.getByRole("checkbox", { name: "photo1.jpg" }).check();
+    await expect(page.getByRole("button", { name: "Delete (1)" })).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  });
+});
