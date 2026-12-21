@@ -558,6 +558,7 @@ function renderBrowser() {
     uploads,
     bar ?? "",
   );
+  crumbs.scrollLeft = crumbs.scrollWidth; // a long path shows its end: the folder you are in
 }
 
 /** Drag the handle up or down; on release the link moves to where its row's middle ended up. */

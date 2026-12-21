@@ -1277,6 +1277,11 @@ test.describe("grid view", () => {
     await expect(row(page, "photo1.jpg").locator(".name")).toBeVisible();
   });
 
+  test("the path shows the folder you are in on a phone", async ({ page }) => {
+    await gallery(page);
+    await expect(crumbs(page).getByRole("button", { name: "Gallery" })).toBeInViewport({ ratio: 0.9 }); // the scroll container may clip a sub-pixel
+  });
+
   test("a stored unknown view falls back to the list", async ({ page }) => {
     await boot(page, () => localStorage.setItem("view", "bogus"));
     await addLink(page, EDIT_LINK);
