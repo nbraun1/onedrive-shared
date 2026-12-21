@@ -67,6 +67,16 @@ describe("listChildren", () => {
   });
 });
 
+describe("listNewest", () => {
+  it("asks for the newest 20 with thumbnails, without paging", async () => {
+    const f = fakeFetch(json({ value: [{ id: "1" }], "@odata.nextLink": `${G}/next?p=2` }));
+    const items = await createGraph(tokens(), f.fn).listNewest("d", "f");
+    expect(items.map((i) => i.id)).toEqual(["1"]);
+    expect(f.calls).toHaveLength(1);
+    expect(f.calls[0].url).toBe(`${G}/drives/d/items/f/children?$orderby=lastModifiedDateTime%20desc&$top=20&$expand=thumbnails`);
+  });
+});
+
 describe("item changes", () => {
   it("deletes, renames, moves and creates folders", async () => {
     const f = fakeFetch(new Response(null, { status: 204 }), json({ id: "i" }), json({ id: "i" }), json({ id: "n" }));

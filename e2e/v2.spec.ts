@@ -101,7 +101,7 @@ async function gallery(page: Page, setup?: (state: Drive["state"]) => void) {
 const viewer = (page: Page) => page.getByRole("dialog", { name: "Viewer" });
 const original = (page: Page) => viewer(page).locator(".slide.current img.original");
 
-test("shows thumbnails for files, not for folders", async ({ page }) => {
+test("shows thumbnails for files, and for folders only from photos inside", async ({ page }) => {
   await boot(page);
   await addLink(page, EDIT_LINK);
   const readme = page.getByRole("listitem").filter({ hasText: "readme.txt" });
@@ -1291,5 +1291,43 @@ test.describe("grid view", () => {
     await page.getByRole("checkbox", { name: "photo1.jpg" }).check();
     await expect(page.getByRole("button", { name: "Delete (1)" })).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);
+  });
+});
+
+test.describe("folder previews", () => {
+  const row = (page: Page, name: string) => page.getByRole("list", { name: "Items" }).getByRole("listitem").filter({ has: page.getByRole("button", { name, exact: true }) });
+
+  test("a folder shows its newest photo or video", async ({ page }) => {
+    const drive = await boot(page);
+    const photo2 = [...drive.nodes.values()].find((n) => n.name === "photo2.png")!;
+    photo2.modified = "2026-12-01T10:00:00Z";
+    await addLink(page, EDIT_LINK);
+    await page.getByRole("button", { name: "Alpha", exact: true }).click();
+    await expect(row(page, "Gallery").locator("img")).toHaveAttribute("src", `https://thumb.example/${photo2.id}`);
+    await page.getByRole("button", { name: "Show as grid" }).click();
+    await expect(row(page, "Gallery").locator("img")).toHaveAttribute("src", `https://thumb.example/${photo2.id}?s=large`);
+    await expect(row(page, "Gallery")).toContainText("Gallery"); // folders keep their name in the grid
+  });
+
+  test("a folder without photos keeps the folder icon and an empty folder asks nothing", async ({ page }) => {
+    const drive = await boot(page);
+    const root = [...drive.nodes.values()].find((n) => !n.parent)!;
+    drive.add("Empty", root.id, true);
+    await addLink(page, EDIT_LINK);
+    await expect(row(page, "Empty")).toBeVisible();
+    await expect.poll(() => drive.state.previewCalls["Alpha"]).toBe(1);
+    await expect(row(page, "Alpha").locator("img")).toHaveCount(0);
+    await expect(row(page, "Alpha").locator(".icon")).toHaveText("📁");
+    expect(drive.state.previewCalls["Empty"]).toBeUndefined();
+  });
+
+  test("a refused preview request keeps the folder icon quietly", async ({ page }) => {
+    const drive = await boot(page);
+    drive.state.failPreview = true;
+    await addLink(page, EDIT_LINK);
+    await page.getByRole("button", { name: "Alpha", exact: true }).click();
+    await expect.poll(() => drive.state.previewCalls["Gallery"]).toBe(1);
+    await expect(row(page, "Gallery").locator(".icon")).toHaveText("📁");
+    await expect(page.locator("#toast")).toBeHidden();
   });
 });

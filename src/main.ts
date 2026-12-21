@@ -7,6 +7,7 @@ import { uploadMany } from "./upload";
 import { dialog, h } from "./dom";
 import { addShare, loadShares, moveShare, removeShare, renameShare, saveShares, validateLabel, type SavedShare } from "./shares";
 import { openViewer, viewKind } from "./viewer";
+import { previewFor } from "./folderPreview";
 import { createPasskey, isDue, loadLock, lockAvailable, saveLock, verifyPasskey } from "./lock";
 
 type Crumb = { id: string; name: string };
@@ -374,6 +375,16 @@ function view(item: DriveItem) {
   d.addEventListener("close", () => (history.state as Nav | null)?.viewer && history.back());
 }
 
+// A folder's preview picture is loaded once its row scrolls into view.
+const previewLoads = new WeakMap<Element, () => void>();
+const previewObserver = new IntersectionObserver((entries) => {
+  for (const e of entries)
+    if (e.isIntersecting) {
+      previewObserver.unobserve(e.target);
+      previewLoads.get(e.target)?.();
+    }
+});
+
 /** One row (list view) or tile (grid view); `subtitle` replaces the size/date line. */
 function renderItem(item: DriveItem, subtitle?: string): HTMLLIElement {
   const edit = share!.canEdit;
@@ -383,6 +394,14 @@ function renderItem(item: DriveItem, subtitle?: string): HTMLLIElement {
   const icon = h("span", { className: "icon" }, isFolder(item) ? "📁" : "📄");
   const thumb = item.thumbnails?.[0]?.[grid ? "large" : "small"]?.url;
   if (thumb) icon.replaceChildren(h("img", { src: thumb, alt: "", loading: "lazy", onerror: () => icon.replaceChildren("📄") }));
+  if (isFolder(item)) {
+    const driveId = share!.driveId;
+    previewLoads.set(icon, async () => {
+      const url = (await previewFor(graph.listNewest, driveId, item))?.[grid ? "large" : "small"]?.url;
+      if (url) icon.replaceChildren(h("img", { src: url, alt: "", onerror: () => icon.replaceChildren("📁") }));
+    });
+    previewObserver.observe(icon);
+  }
   const main = h(
     "button",
     {
@@ -414,6 +433,7 @@ function renderBrowser() {
     { className: "crumbs", "aria-label": "Path" },
     ...path.map((c, i) => h("button", { onclick: () => goUp(path.length - 1 - i) }, c.name)),
   );
+  previewObserver.disconnect(); // rows of the last render that never scrolled into view are gone
   const list = h("ul", { className: viewMode === "grid" ? "items grid" : "items", "aria-label": "Items" });
   for (const item of items) list.append(renderItem(item));
   if (!items.length && status !== "failed")

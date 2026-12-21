@@ -100,6 +100,10 @@ export function createGraph(getToken: GetToken, fetchFn: typeof fetch = (...a) =
       return items;
     },
 
+    /** One page of the newest items with thumbnails, for a folder's preview picture. */
+    listNewest: async (driveId: string, id: string): Promise<DriveItem[]> =>
+      (await call<{ value: DriveItem[] }>(`${item(driveId, id)}/children?$orderby=lastModifiedDateTime%20desc&$top=20&$expand=thumbnails`)).value,
+
     async getDownloadUrl(driveId: string, id: string): Promise<string> {
       // Plain request: personal OneDrive dropped the address when it was asked for via $select.
       const r = await call<Record<string, unknown>>(item(driveId, id));

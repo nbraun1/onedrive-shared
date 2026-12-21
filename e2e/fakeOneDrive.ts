@@ -15,7 +15,7 @@ const WAV = (() => {
 const MIME: Record<string, string> = { jpg: "image/jpeg", png: "image/png", mp4: "video/mp4", txt: "text/plain", pdf: "application/pdf", wav: "audio/wav" };
 const token = (link: string) => "u!" + Buffer.from(link).toString("base64url");
 
-type Node = { id: string; name: string; parent?: string; folder: boolean; size?: number };
+type Node = { id: string; name: string; parent?: string; folder: boolean; size?: number; modified?: string };
 
 /** An in-memory OneDrive behind page.route, speaking the Graph calls the app uses. */
 export async function fakeOneDrive(page: Page) {
@@ -40,7 +40,7 @@ export async function fakeOneDrive(page: Page) {
   add("deep.txt", add("Deep", many.id, true).id, false);
   const beta = [...nodes.values()].find((n) => n.name === "Beta")!;
 
-  const state = { failList: false, failUploadName: "", delayMs: 0, slowFolder: "", dlDelayMs: 0, failDownloadUrl: false, dlResponse: null as null | { status: number; body: unknown }, dlCalls: 0, itemGets: 0, listCalls: {} as Record<string, number>, listingUrls: true, noThumbs: false, dlFileDelayMs: 0, failOriginal: "", mimeOf: {} as Record<string, string>, dlRequests: [] as { url: string; range?: string }[] };
+  const state = { failList: false, failUploadName: "", delayMs: 0, slowFolder: "", dlDelayMs: 0, failDownloadUrl: false, dlResponse: null as null | { status: number; body: unknown }, dlCalls: 0, itemGets: 0, listCalls: {} as Record<string, number>, previewCalls: {} as Record<string, number>, failPreview: false, listingUrls: true, noThumbs: false, dlFileDelayMs: 0, failOriginal: "", mimeOf: {} as Record<string, string>, dlRequests: [] as { url: string; range?: string }[] };
   const children = (id: string) => [...nodes.values()].filter((n) => n.parent === id);
   const exists = (parent: string, name: string, except?: string) =>
     children(parent).some((n) => n.name.toLowerCase() === name.toLowerCase() && n.id !== except);
@@ -51,7 +51,7 @@ export async function fakeOneDrive(page: Page) {
     id: n.id,
     name: n.name,
     size: n.size,
-    lastModifiedDateTime: "2026-11-01T10:00:00Z",
+    lastModifiedDateTime: n.modified ?? "2026-11-01T10:00:00Z",
     webUrl: `https://onedrive.example/${n.id}`,
     parentReference: { driveId: "D", id: n.parent },
     ...(n.folder
@@ -87,6 +87,14 @@ export async function fakeOneDrive(page: Page) {
     if ((m = path.match(/^\/drives\/D\/items\/([^/:]+)\/children$/))) {
       if (method === "GET") {
         const folderName = nodes.get(m[1])!.name;
+        const orderby = url.searchParams.get("$orderby");
+        if (orderby) {
+          // a folder preview: newest first, one page
+          state.previewCalls[folderName] = (state.previewCalls[folderName] ?? 0) + 1;
+          if (state.failPreview) return json(route, { error: { code: "invalidRequest", message: "Invalid request" } }, 400);
+          const newest = children(m[1]).sort((a, b) => (b.modified ?? "").localeCompare(a.modified ?? ""));
+          return json(route, { value: newest.slice(0, Number(url.searchParams.get("$top") ?? 200)).map(dto) });
+        }
         state.listCalls[folderName] = (state.listCalls[folderName] ?? 0) + 1;
         const value = children(m[1]).map(dto); // the answer as of the request, like a real slow response
         if (nodes.get(m[1])?.name === state.slowFolder) await new Promise((r) => setTimeout(r, 1500));
