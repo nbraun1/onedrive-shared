@@ -1667,6 +1667,27 @@ test.describe("video playback", () => {
     await expect.poll(() => full(page)).toBe(true);
   });
 
+  test("Tab brings the buttons back after Full screen", async ({ page }) => {
+    await stubPlay(page);
+    await gallery(page);
+    await open(page, "clip.mp4");
+    await viewer(page).getByRole("button", { name: "Full screen" }).click();
+    await expect.poll(() => full(page)).toBe(true);
+    await page.keyboard.press("Tab");
+    await expect.poll(() => full(page)).toBe(false);
+  });
+
+  test("the bar gets no third row on videos", async ({ page }) => {
+    await stubPlay(page);
+    await gallery(page);
+    await open(page, "notes.txt");
+    const height = () => viewer(page).locator(".bar").evaluate((b) => b.getBoundingClientRect().height);
+    const text = await height();
+    await page.keyboard.press("ArrowLeft");
+    await expect(viewer(page)).toContainText("1 / 5");
+    expect(await height()).toBeLessThan(text + 40); // ⛶ sits beside the title; another row of buttons would add 46 px
+  });
+
   test("the Full screen button works for this video only", async ({ page }) => {
     await stubPlay(page);
     await gallery(page);

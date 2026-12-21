@@ -120,9 +120,9 @@ export function openViewer(graph: Graph, driveId: string, files: DriveItem[], st
   const zoomOut = h("button", { "aria-label": "Zoom out", onclick: () => zoomTo(zoom.s / ZOOM_STEP) }, "−");
   const zoomIn = h("button", { "aria-label": "Zoom in", onclick: () => zoomTo(zoom.s * ZOOM_STEP) }, "+");
   const fit = h("button", { "aria-label": "Fit", onclick: () => zoomTo(1) }, "Fit");
-  const fullScreen = h("button", { onclick: () => d.classList.add("immersive") }, "Full screen");
+  const fullScreen = h("button", { className: "full", "aria-label": "Full screen", onclick: () => d.classList.add("immersive") }, "⛶"); // in the title row: the phone's second row has no room left
   const d = dialog(
-    h("div", { className: "bar" }, title, counter, mouse && zoomOut, mouse && zoomIn, mouse && fit, fullScreen, save, h("button", { onclick: openInOneDrive }, "Open in OneDrive"), h("button", { onclick: () => d.close() }, "Close")),
+    h("div", { className: "bar" }, title, fullScreen, counter, mouse && zoomOut, mouse && zoomIn, mouse && fit, save, h("button", { onclick: openInOneDrive }, "Open in OneDrive"), h("button", { onclick: () => d.close() }, "Close")),
     stage,
     prev,
     next,
@@ -131,6 +131,7 @@ export function openViewer(graph: Graph, driveId: string, files: DriveItem[], st
   d.setAttribute("aria-label", "Viewer");
   // On window, not the dialog: focus can fall back to <body> when the focused Save button gets disabled.
   const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Tab") d.classList.remove("immersive"); // the hidden buttons must stay reachable without a pointer
     if (e.key === "ArrowLeft") step(-1);
     if (e.key === "ArrowRight") step(1);
     if (!mouse || e.ctrlKey || e.metaKey || e.altKey) return;

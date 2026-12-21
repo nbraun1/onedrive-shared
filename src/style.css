@@ -90,6 +90,7 @@ dialog.viewer[open] { display: flex; flex-direction: column; }
 }
 .viewer .bar button { background: #222; color: #fff; border-color: #333; min-height: 40px; }
 .viewer .title { flex: 1 1 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.viewer .bar:has(.full:not([hidden])) .title { flex-basis: calc(100% - 52px); } /* room for ⛶ beside the title */
 .viewer .counter { margin-right: auto; color: #aaa; }
 .viewer .stage {
   flex: 1; min-height: 0; position: relative; overflow: hidden;
