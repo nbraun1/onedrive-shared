@@ -67,8 +67,10 @@ test("lists folders first and navigates with the breadcrumb", async ({ page }) =
 
 test("shows an error instead of a blank screen when listing fails", async ({ page }) => {
   const drive = await start(page);
+  const alpha = page.getByRole("button", { name: "Alpha", exact: true });
+  await expect(alpha).toBeVisible(); // the top folder's own listing must not be the one that fails
   drive.state.failList = true;
-  await page.getByRole("button", { name: "Alpha", exact: true }).click();
+  await alpha.click();
   await expect(toast(page)).toContainText("Server exploded");
   await expect(page.getByRole("navigation", { name: "Path" })).toBeVisible();
   await expect(page.getByText("This folder is empty")).toHaveCount(0);
