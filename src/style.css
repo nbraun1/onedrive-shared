@@ -40,7 +40,8 @@ header {
 .banner { margin: 0; padding: 10px 16px; background: var(--field); color: var(--muted); }
 ul { list-style: none; margin: 0; padding: 0; }
 .items li { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--line); }
-.items input[type="checkbox"] { min-height: 0; width: 24px; height: 24px; }
+.items input[type="checkbox"], .sheet input[type="checkbox"] { min-height: 0; width: 24px; height: 24px; padding: 0; }
+.sheet label { display: flex; align-items: center; gap: 12px; min-height: 44px; }
 .open { flex: 1; min-width: 0; border: 0; background: none; justify-content: flex-start; gap: 12px; padding: 8px 0; text-align: left; }
 .icon { font-size: 1.6em; }
 .name { min-width: 0; overflow-wrap: anywhere; }

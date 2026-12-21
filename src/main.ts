@@ -6,7 +6,7 @@ import { validateName, validateShareLink } from "./shareLink";
 import { uploadMany } from "./upload";
 import { dialog, h } from "./dom";
 import { addShare, loadShares, moveShare, removeShare, renameShare, saveShares, validateLabel, type SavedShare } from "./shares";
-import { openViewer, viewKind } from "./viewer";
+import { loadVideoPrefs, openViewer, saveVideoPrefs, viewKind, type VideoPrefs } from "./viewer";
 import { previewFor } from "./folderPreview";
 import { createTree, filterHits, type FolderHit, type Tree } from "./search";
 import { createPasskey, isDue, loadLock, lockAvailable, saveLock, verifyPasskey } from "./lock";
@@ -274,6 +274,7 @@ function menu() {
       { className: "sheet" },
       h("button", { onclick: () => (d.close(), goUp(path.length)) }, "Links"),
       h("button", { onclick: () => (d.close(), lockSettings()) }, "App lock"),
+      h("button", { onclick: () => (d.close(), videoSettings()) }, "Videos"),
       h("button", { onclick: async () => (d.close(), await signOut(), goUp(path.length)) }, "Sign out"),
       h("button", { onclick: () => d.close() }, "Cancel"),
     ),
@@ -651,6 +652,7 @@ function renderLinks() {
       {},
       h("h1", {}, "Links"),
       h("button", { onclick: () => lockSettings() }, "App lock"),
+      h("button", { onclick: () => videoSettings() }, "Videos"),
       h("button", { onclick: async () => (await signOut(), renderLinks()) }, "Sign out"),
     ),
     list,
@@ -702,6 +704,17 @@ async function lockSettings() {
       ),
     ),
     h("div", { className: "buttons" }, h("button", { onclick: () => d.close() }, "Cancel")),
+  );
+}
+
+function videoSettings() {
+  const prefs = loadVideoPrefs();
+  const box = (key: keyof VideoPrefs, label: string) =>
+    h("label", {}, h("input", { type: "checkbox", checked: prefs[key], onchange: (e: Event) => ((prefs[key] = (e.target as HTMLInputElement).checked), saveVideoPrefs(prefs)) }), label);
+  const d = dialog(
+    h("h2", {}, "Videos"),
+    h("div", { className: "sheet" }, box("autoplay", "Play automatically"), box("loop", "Repeat"), box("fullscreen", "Full screen")),
+    h("div", { className: "buttons" }, h("button", { onclick: () => d.close() }, "Done")),
   );
 }
 

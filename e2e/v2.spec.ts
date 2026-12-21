@@ -1534,3 +1534,26 @@ test.describe("folder search", () => {
     await expect(button(page, "Inner")).toHaveCount(0);
   });
 });
+
+test.describe("video settings", () => {
+  test("Videos settings start with play and repeat on, full screen off, and are remembered", async ({ page }) => {
+    await boot(page);
+    await addLink(page, EDIT_LINK);
+    await page.getByRole("button", { name: "Menu" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Videos" }).click();
+    const box = (name: string) => page.getByRole("dialog").getByRole("checkbox", { name });
+    await expect(box("Play automatically")).toBeChecked();
+    await expect(box("Repeat")).toBeChecked();
+    await expect(box("Full screen")).not.toBeChecked();
+    await box("Repeat").uncheck();
+    await box("Full screen").check();
+    await page.getByRole("button", { name: "Done" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.reload();
+    await openLinks(page);
+    await page.getByRole("button", { name: "Videos" }).click();
+    await expect(box("Play automatically")).toBeChecked();
+    await expect(box("Repeat")).not.toBeChecked();
+    await expect(box("Full screen")).toBeChecked();
+  });
+});

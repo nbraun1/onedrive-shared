@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { listingUrl, previewUrl, readStart, slideWindow, viewKind } from "./viewer";
+import { listingUrl, loadVideoPrefs, previewUrl, readStart, saveVideoPrefs, slideWindow, viewKind } from "./viewer";
 import { describe } from "vitest";
 
 it.each([
@@ -71,4 +71,22 @@ describe("slideWindow", () => {
     [0, 1, [0]],
   ])("index %i of %i → %j", (index, count, expected) => expect(slideWindow(index, count)).toEqual(expected));
   it("takes a radius", () => expect(slideWindow(5, 10, 1)).toEqual([4, 5, 6]));
+});
+
+describe("video prefs", () => {
+  const mem = (v?: string) => {
+    const data = new Map<string, string>(v === undefined ? [] : [["video", v]]);
+    return { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, x: string) => void data.set(k, x) } as unknown as Storage;
+  };
+  const defaults = { autoplay: true, loop: true, fullscreen: false };
+  it("defaults to play and repeat on, full screen off", () => expect(loadVideoPrefs(mem())).toEqual(defaults));
+  it("falls back to the defaults on broken JSON", () => expect(loadVideoPrefs(mem("not json"))).toEqual(defaults));
+  it("keeps booleans and defaults the rest", () =>
+    expect(loadVideoPrefs(mem('{"loop":false,"autoplay":"yes"}'))).toEqual({ autoplay: true, loop: false, fullscreen: false }));
+  it("falls back to the defaults on a saved null", () => expect(loadVideoPrefs(mem("null"))).toEqual(defaults));
+  it("reads back what was saved", () => {
+    const st = mem();
+    saveVideoPrefs({ autoplay: false, loop: false, fullscreen: true }, st);
+    expect(loadVideoPrefs(st)).toEqual({ autoplay: false, loop: false, fullscreen: true });
+  });
 });

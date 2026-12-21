@@ -24,6 +24,21 @@ export function viewKind(item: DriveItem): ViewKind | null {
   return mime === "text/plain" ? "text" : null;
 }
 
+export type VideoPrefs = { autoplay: boolean; loop: boolean; fullscreen: boolean };
+const VIDEO_DEFAULTS: VideoPrefs = { autoplay: true, loop: true, fullscreen: false };
+
+/** The video settings saved on this device; a missing or broken field gets its default. */
+export function loadVideoPrefs(st: Storage = localStorage): VideoPrefs {
+  let v: Record<string, unknown> | null = null;
+  try {
+    v = JSON.parse(st.getItem("video") ?? "null");
+  } catch {}
+  const pick = (k: keyof VideoPrefs) => (typeof v?.[k] === "boolean" ? (v[k] as boolean) : VIDEO_DEFAULTS[k]);
+  return { autoplay: pick("autoplay"), loop: pick("loop"), fullscreen: pick("fullscreen") };
+}
+
+export const saveVideoPrefs = (p: VideoPrefs, st: Storage = localStorage) => st.setItem("video", JSON.stringify(p));
+
 const LISTING_URL_TTL = 50 * 60_000; // OneDrive's download URLs live about an hour
 
 /** The download URL that came with the folder listing, while it is still fresh. */
