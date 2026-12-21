@@ -1649,6 +1649,24 @@ test.describe("video playback", () => {
     await expect.poll(() => full(page)).toBe(false);
   });
 
+  test("leaving the videos gives back hidden buttons", async ({ page }) => {
+    await stubPlay(page);
+    await gallery(page);
+    await open(page, "photo1.jpg");
+    const box = (await viewer(page).locator(".stage").boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect.poll(() => full(page)).toBe(true);
+    await page.keyboard.press("ArrowLeft");
+    await expect(viewer(page)).toContainText("2 / 5");
+    expect(await full(page)).toBe(true);
+    await page.keyboard.press("ArrowLeft");
+    await expect(viewer(page)).toContainText("1 / 5");
+    await expect.poll(() => full(page)).toBe(false);
+    await page.keyboard.press("ArrowRight");
+    await expect(viewer(page)).toContainText("2 / 5");
+    await expect.poll(() => full(page)).toBe(true);
+  });
+
   test("the Full screen button works for this video only", async ({ page }) => {
     await stubPlay(page);
     await gallery(page);
