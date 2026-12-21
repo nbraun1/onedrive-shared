@@ -39,6 +39,12 @@ describe("previewFor", () => {
     await previewFor(list, "d", folder("c", "2026-12-01T10:00:00Z"), 1);
     expect(list).toHaveBeenCalledTimes(2);
   });
+  it("two calls at the same time share one request", async () => {
+    const list = lister();
+    const [a, b] = await Promise.all([previewFor(list, "d", folder("p"), 0), previewFor(list, "d", folder("p"), 1)]);
+    expect(a).toEqual(b);
+    expect(list).toHaveBeenCalledTimes(1);
+  });
   it("asks nothing for an empty folder", async () => {
     const list = lister();
     expect(await previewFor(list, "d", folder("e", undefined, 0), 0)).toBeNull();

@@ -4,7 +4,7 @@ import { viewKind } from "./viewer";
 export type Thumb = NonNullable<DriveItem["thumbnails"]>[number];
 
 const TTL = 50 * 60_000; // thumbnail addresses live about an hour, like download URLs
-const cache = new Map<string, { at: number; thumb: Thumb | null }>();
+const cache = new Map<string, { at: number; thumb: Promise<Thumb | null> }>(); // the promise, so calls while one is asking share it
 
 /** The first photo or video with a thumbnail; `items` come newest first. */
 export function pickPreview(items: DriveItem[]): Thumb | null {
@@ -23,7 +23,7 @@ export async function previewFor(
   const key = `${driveId}:${folder.id}:${folder.lastModifiedDateTime}`;
   const hit = cache.get(key);
   if (hit && now - hit.at < TTL) return hit.thumb;
-  const thumb = await list(driveId, folder.id).then(pickPreview, () => null);
+  const thumb = list(driveId, folder.id).then(pickPreview, () => null);
   cache.set(key, { at: now, thumb });
   return thumb;
 }

@@ -1403,6 +1403,17 @@ test.describe("folder search", () => {
     expect(walked(drive)).toBe(before);
   });
 
+  test("loading the folders leaves the list alone while nothing is typed", async ({ page }) => {
+    const drive = await boot(page);
+    await addLink(page, EDIT_LINK);
+    await expect(button(page, "Alpha")).toBeVisible();
+    await page.evaluate(() => ((document.querySelector('[aria-label="Alpha"]') as HTMLElement).dataset.mark = "1"));
+    await search(page).click();
+    await expect.poll(() => drive.state.walkCalls["Deep"]).toBe(1); // the last folder of the tree was read
+    await page.waitForTimeout(200);
+    await expect(page.locator('[aria-label="Alpha"][data-mark="1"]')).toHaveCount(1);
+  });
+
   test("shows progress while loading the folders", async ({ page }) => {
     const drive = await boot(page);
     await addLink(page, EDIT_LINK);

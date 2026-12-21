@@ -480,8 +480,9 @@ function renderBrowser() {
   const walk = () => {
     let tree = trees.get(s.id);
     if (!tree) trees.set(s.id, (tree = createTree((id) => graph.listChildren(s.driveId, id, WALK_QUERY), path[0])));
-    void tree.run(() => fillResults?.()); // fill reads the tree of the link on screen, so an old tree or link shows nothing
-    fill();
+    const redraw = () => query() && fillResults?.(); // fill reads the tree of the link on screen, so an old tree or link shows nothing
+    void tree.run(redraw);
+    redraw();
   };
 
   const top = path.length === 1;
