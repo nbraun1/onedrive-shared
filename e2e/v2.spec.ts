@@ -218,35 +218,34 @@ test.describe("viewer", () => {
   });
 });
 
-test("Save hands the share sheet the photo's own type and says Save to Photos", async ({ page }) => {
-  await page.addInitScript(() => {
+/** iOS-like sharing: records the types of the files handed to the share sheet in window.shared. */
+const stubShare = (page: Page) =>
+  page.addInitScript(() => {
     navigator.canShare = () => true;
     navigator.share = async (d?: ShareData) => void ((window as unknown as { shared: string[] }).shared = (d?.files ?? []).map((f) => f.type));
   });
+const shared = (page: Page) => page.evaluate(() => (window as unknown as { shared?: string[] }).shared);
+
+test("Save hands the share sheet the photo's own type and says Save to Photos", async ({ page }) => {
+  await stubShare(page);
   await gallery(page); // the fake download server answers photo1.jpg as image/png, OneDrive's item says image/jpeg
   await page.getByRole("button", { name: "photo1.jpg", exact: true }).click();
   await viewer(page).getByRole("button", { name: "Save" }).click();
   await viewer(page).getByRole("button", { name: "Save to Photos" }).click();
-  await expect.poll(() => page.evaluate(() => (window as unknown as { shared?: string[] }).shared)).toEqual(["image/jpeg"]);
+  await expect.poll(() => shared(page)).toEqual(["image/jpeg"]);
 });
 
 test("a generic OneDrive type gives way to the download's own", async ({ page }) => {
-  await page.addInitScript(() => {
-    navigator.canShare = () => true;
-    navigator.share = async (d?: ShareData) => void ((window as unknown as { shared: string[] }).shared = (d?.files ?? []).map((f) => f.type));
-  });
+  await stubShare(page);
   await gallery(page, (s) => (s.mimeOf["photo1.jpg"] = "application/octet-stream"));
   await page.getByRole("button", { name: "photo1.jpg", exact: true }).click();
   await viewer(page).getByRole("button", { name: "Save" }).click();
   await viewer(page).getByRole("button", { name: "Save to Photos" }).click();
-  await expect.poll(() => page.evaluate(() => (window as unknown as { shared?: string[] }).shared)).toEqual(["image/png"]);
+  await expect.poll(() => shared(page)).toEqual(["image/png"]);
 });
 
 test("Save keeps Save / Share for files that aren't photos or videos", async ({ page }) => {
-  await page.addInitScript(() => {
-    navigator.canShare = () => true;
-    navigator.share = async () => {};
-  });
+  await stubShare(page);
   await gallery(page);
   await page.getByRole("button", { name: "notes.txt", exact: true }).click();
   await viewer(page).getByRole("button", { name: "Save" }).click();
