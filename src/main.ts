@@ -257,7 +257,7 @@ async function refresh(quiet = false) {
     status = "ready";
     cache.set(cacheKey(folder.id), { items, listedAt });
     if (same) return; // keep the DOM: no thumbnail flicker, scroll stays
-    if (query()) return; // search results don't come from this list, and a redraw would take the focus from the search field
+    if (query()) return fillResults?.(); // only the results: a full redraw would take the focus from the search field
   } catch (e) {
     if (my !== refreshSeq) return;
     if (quiet) return toast(errorText(e)); // keep showing the cached list
@@ -426,7 +426,7 @@ function renderItem(item: DriveItem, hit?: FolderHit): HTMLLIElement {
       onclick: () => (isFolder(item) ? goDown(hit?.crumbs ?? [...path, { id: item.id, name: item.name }]) : view(item)),
     },
     icon,
-    h("span", { className: "name" }, item.name, !grid && h("small", {}, meta)),
+    h("span", { className: "name" }, item.name, (!grid || hit) && h("small", {}, meta)), // a result's path tells same-named folders apart
   );
   const sel = selected;
   const lead = sel
@@ -455,25 +455,33 @@ function renderBrowser() {
   const s = share!;
   const selectButton = edit && h("button", { onclick: () => ((selected = selected ? null : new Set()), renderBrowser()) }, selected ? "Done" : "Select");
 
+  let shownIds: string | null = null; // the results on screen: a walk step that finds nothing new leaves them, so a tap isn't lost
   /** Folder rows, or the search results while text is typed. */
   const fill = () => {
-    previewObserver.disconnect(); // rows of the last fill that never scrolled into view are gone
     const q = query();
     if (selectButton) selectButton.hidden = !!q;
     note.replaceChildren();
     if (!q) {
+      shownIds = null;
+      previewObserver.disconnect(); // rows of the last fill that never scrolled into view are gone
       list.replaceChildren(...items.map((i) => renderItem(i)));
       if (!items.length && status !== "failed")
         list.append(h("li", { className: "empty" }, status === "loading" ? "Loading…" : "This folder is empty"));
       return;
     }
     const tree = trees.get(s.id);
-    const { shown, total } = tree ? filterHits(tree.hits, q) : { shown: [], total: 0 };
-    list.replaceChildren(...shown.map((hit) => renderItem(hit.item, hit)));
+    if (!tree) return walk(); // e.g. a new folder or upload cleared it
+    const { shown, total } = filterHits(tree.hits, q);
+    const ids = JSON.stringify(shown.map((hit) => [hit.item.id, hit.item.name]));
+    if (ids !== shownIds) {
+      shownIds = ids;
+      previewObserver.disconnect();
+      list.replaceChildren(...shown.map((hit) => renderItem(hit.item, hit)));
+    }
     const line = (text: string) => note.append(h("p", {}, text));
-    if (!tree || (!tree.done && !tree.error)) line(`Loading folders… (${tree?.hits.length ?? 0} so far)`);
-    if (tree?.error) note.append(h("p", { className: "error" }, `Couldn't load all folders: ${errorText(tree.error)} `, h("button", { onclick: walk }, "Retry")));
-    if (tree?.done && !total) line("No folders match");
+    if (!tree.done && !tree.error) line(`Loading folders… (${tree.hits.length} so far)`);
+    if (tree.error) note.append(h("p", { className: "error" }, `Couldn't load all folders: ${errorText(tree.error)} `, h("button", { onclick: walk }, "Retry")));
+    if (tree.done && !total) line("No folders match");
     if (total > shown.length) line(`Showing ${shown.length} of ${total} — type more to narrow`);
   };
   /** Loads the link's folder tree, or the part a failure left out. */
@@ -500,7 +508,6 @@ function renderBrowser() {
       oninput: (e: Event) => (queries.set(s.id, (e.target as HTMLInputElement).value), fill()),
     });
   fill();
-  if (query() && !trees.get(s.id)?.done) walk(); // e.g. Back to kept results after a change cleared the tree
 
   const filePicker = (label: string, folder: boolean) => {
     const input = h("input", { type: "file", multiple: true, hidden: true, onchange: () => upload([...(input.files ?? [])]) });

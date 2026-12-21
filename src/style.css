@@ -150,3 +150,4 @@ dialog.lock > * { max-width: 420px; margin-inline: auto; }
 .search-note p { margin: 6px 4px; color: var(--muted); }
 .search-note p.error { color: var(--danger); }
 .search-note button { min-height: 32px; margin-left: 8px; }
+.items.grid .name small { overflow: hidden; text-overflow: ellipsis; }

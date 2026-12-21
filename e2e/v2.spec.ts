@@ -1414,6 +1414,38 @@ test.describe("folder search", () => {
     await expect(page.locator('[aria-label="Alpha"][data-mark="1"]')).toHaveCount(1);
   });
 
+  test("a new folder made during a search shows up in the results", async ({ page }) => {
+    await boot(page);
+    await addLink(page, EDIT_LINK);
+    await search(page).fill("zz");
+    await expect(page.getByText("No folders match")).toBeVisible();
+    await page.getByRole("button", { name: "New folder" }).click();
+    await page.getByRole("textbox", { name: "Name" }).fill("zzNew");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(button(page, "zzNew")).toBeVisible();
+    await expect(page.getByText("Loading folders")).toHaveCount(0);
+  });
+
+  test("grid results show their path too", async ({ page }) => {
+    await boot(page);
+    await addLink(page, EDIT_LINK);
+    await page.getByRole("button", { name: "Show as grid" }).click();
+    await search(page).fill("inner");
+    await expect(results(page).first()).toContainText("Alpha › Inner");
+  });
+
+  test("a result stays put while more folders load", async ({ page }) => {
+    const drive = await boot(page);
+    await addLink(page, EDIT_LINK);
+    drive.state.slowFolder = "Many"; // answers after Inner is listed, so the walk goes on
+    await search(page).fill("inner");
+    await expect(button(page, "Inner")).toBeVisible();
+    await page.evaluate(() => ((document.querySelector('[aria-label="Inner"]') as HTMLElement).dataset.mark = "1"));
+    expect(drive.state.walkCalls["Deep"]).toBeUndefined();
+    await expect(page.getByText("Loading folders")).toHaveCount(0);
+    await expect(page.locator('[aria-label="Inner"][data-mark="1"]')).toHaveCount(1);
+  });
+
   test("shows progress while loading the folders", async ({ page }) => {
     const drive = await boot(page);
     await addLink(page, EDIT_LINK);
