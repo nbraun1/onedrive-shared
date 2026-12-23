@@ -188,3 +188,19 @@ test("visibility events during the Face ID prompt don't lock again", async ({ pa
   await page.waitForTimeout(200); // let the late "visible" arrive
   await expect(page.locator("dialog.lock")).toHaveCount(0);
 });
+
+test("keys don't reach the viewer behind the lock screen", async ({ page }) => {
+  await authenticator(page);
+  await start(page);
+  await turnOn(page, "Immediately");
+  for (const n of ["Alpha", "Gallery", "photo1.jpg"]) await page.getByRole("button", { name: n, exact: true }).click();
+  const viewer = page.locator("dialog.viewer");
+  await expect(viewer).toContainText("3 / 5");
+  await leaveAndReturn(page);
+  await expect(locked(page)).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await page.waitForTimeout(400); // longer than the slide animation
+  await page.getByRole("button", { name: "Unlock" }).click();
+  await expect(locked(page)).toBeHidden();
+  await expect(viewer).toContainText("3 / 5");
+});

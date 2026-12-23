@@ -99,7 +99,7 @@ dialog.viewer[open] { display: flex; flex-direction: column; }
 .viewer .counter { font-size: 0.85em; color: #ccc; }
 /* drawn here: the iPhone's own seek bar has no visible track on black */
 .viewer .controls input {
-  appearance: none; flex: 1; min-width: 0; width: auto; min-height: 32px; margin: 0; padding: 0; border: 0;
+  appearance: none; flex: 1; min-width: 0; width: auto; min-height: 44px; margin: 0; padding: 0; border: 0;
   background: linear-gradient(to right, #fff var(--played, 0%), rgb(255 255 255 / 0.35) var(--played, 0%)) center / 100% 4px no-repeat;
 }
 .viewer .controls input::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; border: 0; border-radius: 50%; background: #fff; }

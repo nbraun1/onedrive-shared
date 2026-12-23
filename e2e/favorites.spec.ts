@@ -22,6 +22,11 @@ async function start(page: Page, path: string[] = [], link = EDIT_LINK) {
   for (const p of path) await item(page, p).click();
   return drive;
 }
+/** Closes the viewer and waits until its Back step is gone too: that happens a moment later. */
+async function closeViewer(page: Page) {
+  await viewer(page).getByRole("button", { name: "Close" }).click();
+  await expect.poll(() => page.evaluate(() => !!history.state?.viewer)).toBe(false);
+}
 async function sheet(page: Page, name: string) {
   await page.getByRole("button", { name: `Actions for ${name}` }).click();
   return page.getByRole("dialog");
@@ -38,7 +43,7 @@ test.describe("marking favorites", () => {
     await page.keyboard.press("ArrowRight");
     await expect(viewer(page)).toContainText("4 / 5");
     await expect(starButton(page)).toHaveAccessibleName("Add to favorites");
-    await viewer(page).getByRole("button", { name: "Close" }).click();
+    await closeViewer(page);
     await expect(row(page, "photo1.jpg")).toHaveClass(/fav/);
     await expect(row(page, "photo2.png")).not.toHaveClass(/fav/);
     await page.reload();
@@ -46,7 +51,7 @@ test.describe("marking favorites", () => {
     await item(page, "photo1.jpg").click();
     await starButton(page).click();
     await expect(starButton(page)).toHaveAccessibleName("Add to favorites");
-    await viewer(page).getByRole("button", { name: "Close" }).click();
+    await closeViewer(page);
     await expect(row(page, "photo1.jpg")).not.toHaveClass(/fav/);
   });
 
@@ -194,7 +199,7 @@ test.describe("Favorites screen", () => {
     await expect(heading(page)).toBeVisible();
     expect(await names(media(page))).toEqual(["other.jpg", "photo2.png"]);
     await item(page, "photo2.png").click();
-    await viewer(page).getByRole("button", { name: "Close" }).click();
+    await closeViewer(page);
     await expect(heading(page)).toBeVisible();
     await back(page);
     await expect(crumbs(page)).toContainText("Beta"); // no dead step left by the viewer
@@ -223,7 +228,7 @@ test.describe("Favorites screen", () => {
     await expect(item(page, "photo1.jpg")).toBeDisabled();
     await item(page, "photo2.png").click();
     await expect(viewer(page)).toContainText("1 / 1");
-    await viewer(page).getByRole("button", { name: "Close" }).click();
+    await closeViewer(page);
     await page.getByRole("button", { name: "Remove photo1.jpg from favorites" }).click();
     await page.reload();
     await expect(item(page, "photo2.png")).toBeVisible();
@@ -271,16 +276,18 @@ test.describe("Favorites screen", () => {
   });
 
   for (const target of ["Favorites", "Links"])
-    test(`a folder that loads after leaving to ${target} draws nothing`, async ({ page }) => {
-      const drive = await start(page, ["Alpha"]);
-      drive.state.slowFolder = "Gallery";
-      await item(page, "Gallery").click();
-      await menu(page, target);
-      await expect.poll(() => drive.state.listCalls["Gallery"]).toBe(1);
-      await page.waitForTimeout(2000);
-      await expect(page.getByRole("heading", { name: target, level: 1 })).toBeVisible();
-      await expect(page.locator("#toast")).toBeHidden();
-    });
+    for (const failList of [false, true])
+      test(`a folder that ${failList ? "fails" : "loads"} after leaving to ${target} draws nothing`, async ({ page }) => {
+        const drive = await start(page, ["Alpha"]);
+        await expect(item(page, "Gallery")).toBeVisible(); // Alpha's own listing must not fail
+        Object.assign(drive.state, { slowFolder: "Gallery", failList });
+        await item(page, "Gallery").click();
+        await menu(page, target);
+        await expect.poll(() => drive.state.listCalls["Gallery"]).toBe(1);
+        await page.waitForTimeout(2000);
+        await expect(page.getByRole("heading", { name: target, level: 1 })).toBeVisible();
+        await expect(page.locator("#toast")).toBeHidden();
+      });
 
   test("deleting several files goes on after leaving", async ({ page }) => {
     const drive = await start(page, ["Alpha", "Gallery"]);

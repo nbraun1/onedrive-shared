@@ -161,7 +161,29 @@ export function openViewer(graph: Graph, driveOf: (item: DriveItem) => string, f
   const currentVideo = () => slides.get(index)?.querySelector("video") ?? null;
   const togglePlay = (v: HTMLVideoElement) => (v.paused ? void v.play().catch(() => {}) : v.pause());
   const playPause = iconButton("Play", "play", () => togglePlay(currentVideo()!));
-  const seek = h("input", { type: "range", min: "0", step: "any", "aria-label": "Seek", oninput: () => (currentVideo()!.currentTime = Number(seek.value)) });
+  let resume: HTMLVideoElement | null = null; // plays on once the seek bar is let go
+  const letGo = () => {
+    if (resume && resume === currentVideo()) togglePlay(resume);
+    resume = null;
+  };
+  const seek = h("input", {
+    type: "range",
+    min: "0",
+    step: "any",
+    "aria-label": "Seek",
+    oninput: () => {
+      const v = currentVideo()!;
+      const to = Math.min(Number(seek.value), v.duration - 0.1); // at the very end, Repeat would start it over
+      if (!v.paused) {
+        resume = v;
+        v.pause(); // or it would move on under the finger
+      }
+      v.currentTime = to;
+    },
+    onchange: letGo,
+    onpointerup: letGo, // no change event when it is let go where it was taken
+    onpointercancel: letGo,
+  });
   const time = h("span", { className: "time" });
   const mute = iconButton("Mute", "sound", () => {
     muted = !currentVideo()!.muted;
@@ -234,8 +256,12 @@ export function openViewer(graph: Graph, driveOf: (item: DriveItem) => string, f
       idle = window.setTimeout(() => full && !frame.querySelector(".bar:hover, .controls:hover") && hideButtons(true), IDLE_MS);
     });
 
+  // A clicked button must not take the focus, or Space would press it again instead of pausing the video.
+  frame.addEventListener("mousedown", (e) => (e.target as Element).closest("button") && e.preventDefault());
+
   // On window, not the dialog: focus can fall back to <body> when the focused Save button gets disabled.
   const onKey = (e: KeyboardEvent) => {
+    if (document.querySelector("dialog.lock[open]")) return; // the app lock covers the viewer
     if (e.key === "Tab") hideButtons(false); // the hidden buttons must stay reachable without a pointer
     const video = currentVideo();
     const dir = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;

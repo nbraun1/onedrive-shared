@@ -30,7 +30,7 @@
 ## Review Focus
 
 - A slow folder that finishes loading after the user left for Favorites or Links: nothing is drawn over the screen, no error toast.
-- A favorite deleted in OneDrive: row says so, can be removed, is left out when swiping; being offline must not mark anything as gone.
+- A favorite deleted in OneDrive: row says so, can be removed, is left out when swiping once its row was on screen (before that it shows an error slide); being offline must not mark anything as gone.
 - Favorites opened from deep in a folder: Back returns to that folder; menu → Links reaches Links from any depth.
 - Arrow keys on the focused seek bar seek and don't change the file; Space right after opening plays/pauses and doesn't press Close.
 - A video without a known length (`Infinity`/`NaN`): the seek bar is disabled, the time still runs.

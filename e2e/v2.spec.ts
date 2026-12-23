@@ -1773,6 +1773,40 @@ test.describe("video controls", () => {
     expect(await seek(page).evaluate((el) => parseFloat(el.style.getPropertyValue("--played")))).toBeCloseTo(60, -1); // percent, drawn by the style sheet
   });
 
+  test("the seek bar is big enough for a thumb", async ({ page }) => {
+    await play(page);
+    expect((await seek(page).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  });
+
+  test("a held seek bar stays where it is, also at the end, and the video goes on after", async ({ page }) => {
+    await play(page);
+    const box = (await seek(page).boundingBox())!;
+    const y = box.y + box.height / 2;
+    const value = () => seek(page).evaluate((el) => Number((el as HTMLInputElement).value));
+    await page.mouse.move(box.x + box.width * 0.3, y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.6, y, { steps: 3 });
+    const held = await value();
+    await page.waitForTimeout(1000);
+    expect(await value()).toBeCloseTo(held, 1);
+    await page.mouse.move(box.x + box.width + 5, y, { steps: 3 });
+    await page.waitForTimeout(500);
+    expect(await media(page, "currentTime")).toBeGreaterThan(9); // Repeat must not start it over yet
+    await page.mouse.move(box.x + box.width * 0.2, y, { steps: 3 });
+    await page.mouse.up();
+    await expect.poll(() => media(page, "paused")).toBe(false);
+    expect(await media(page, "currentTime")).toBeLessThan(5);
+  });
+
+  test("a paused video stays paused after seeking", async ({ page }) => {
+    await play(page);
+    await control(page, "Pause").click();
+    const box = (await seek(page).boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect.poll(() => media(page, "currentTime")).toBeGreaterThan(3);
+    expect(await media(page, "paused")).toBe(true);
+  });
+
   test("mute stays for the next video", async ({ page }) => {
     await play(page, "clip.mp4", "clip2.mp4");
     expect(await media(page, "muted")).toBe(false);
@@ -1888,6 +1922,21 @@ test.describe("video controls on a desktop browser", () => {
     await page.keyboard.press(" ");
     await expect.poll(() => media(page, "paused")).toBe(true);
     await expect(viewer(page)).toBeVisible();
+  });
+
+  test("Space pauses also after a button was clicked", async ({ page }) => {
+    await play(page);
+    await control(page, "Mute").click();
+    await page.keyboard.press(" ");
+    await expect.poll(() => media(page, "paused")).toBe(true);
+    expect(await media(page, "muted")).toBe(true);
+    await viewer(page).getByRole("button", { name: "Next" }).click();
+    await viewer(page).getByRole("button", { name: "Previous" }).click();
+    await expect(viewer(page)).toContainText("1 / 5");
+    await expect.poll(() => media(page, "paused")).toBe(false);
+    await page.keyboard.press(" ");
+    await expect.poll(() => media(page, "paused")).toBe(true);
+    await expect(viewer(page)).toContainText("1 / 5");
   });
 
   test("Space on a button presses only that button", async ({ page }) => {
