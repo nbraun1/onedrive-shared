@@ -209,6 +209,7 @@ export function openViewer(graph: Graph, driveOf: (item: DriveItem) => string, f
     seek.disabled = !length;
     seek.max = String(length);
     seek.value = String(v.currentTime);
+    seek.style.setProperty("--played", `${length ? (v.currentTime / length) * 100 : 0}%`);
     time.textContent = formatTime(v.currentTime) + (length ? ` / ${formatTime(length)}` : "");
     seek.setAttribute("aria-valuetext", time.textContent);
   }
@@ -331,7 +332,7 @@ export function openViewer(graph: Graph, driveOf: (item: DriveItem) => string, f
         if (poster) media.setAttribute("poster", poster);
         media.loop = prefs.loop;
         media.muted = muted;
-        for (const e of ["play", "pause", "timeupdate", "durationchange", "volumechange", "waiting", "playing", "canplay"]) media.addEventListener(e, sync);
+        for (const e of ["play", "pause", "timeupdate", "seeking", "durationchange", "volumechange", "waiting", "playing", "canplay"]) media.addEventListener(e, sync);
       }
       const fail = (reason: string) => {
         slide.replaceChildren(message(["Can't show this file here", reason]));

@@ -1770,6 +1770,7 @@ test.describe("video controls", () => {
     await seek(page).fill("6");
     await expect.poll(() => media(page, "currentTime")).toBeCloseTo(6, 0);
     await expect(controls(page)).toContainText(/0:0[56] \/ 0:0\d/);
+    expect(await seek(page).evaluate((el) => parseFloat(el.style.getPropertyValue("--played")))).toBeCloseTo(60, -1); // percent, drawn by the style sheet
   });
 
   test("mute stays for the next video", async ({ page }) => {

@@ -97,7 +97,13 @@ dialog.viewer[open] { display: flex; flex-direction: column; }
 .viewer .heading { flex: 1; min-width: 0; padding: 0 4px; line-height: 1.25; text-shadow: 0 0 4px #000; }
 .viewer .title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .viewer .counter { font-size: 0.85em; color: #ccc; }
-.viewer .controls input { flex: 1; min-width: 0; width: auto; min-height: 32px; padding: 0; border: 0; accent-color: #fff; background: linear-gradient(rgb(255 255 255 / 0.35) 0 0) center / 100% 4px no-repeat; } /* the iPhone draws the unplayed part too dark for black */
+/* drawn here: the iPhone's own seek bar has no visible track on black */
+.viewer .controls input {
+  appearance: none; flex: 1; min-width: 0; width: auto; min-height: 32px; margin: 0; padding: 0; border: 0;
+  background: linear-gradient(to right, #fff var(--played, 0%), rgb(255 255 255 / 0.35) var(--played, 0%)) center / 100% 4px no-repeat;
+}
+.viewer .controls input::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; border: 0; border-radius: 50%; background: #fff; }
+.viewer .controls input::-moz-range-thumb { width: 18px; height: 18px; border: 0; border-radius: 50%; background: #fff; }
 .viewer .time { font-variant-numeric: tabular-nums; font-size: 0.9em; padding: 0 6px; text-shadow: 0 0 4px #000; }
 .viewer.touch .controls { flex-wrap: wrap; }
 .viewer.touch .controls input { flex: 1 0 100%; order: -1; } /* a seek bar as wide as the phone */
