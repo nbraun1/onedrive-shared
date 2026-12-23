@@ -117,7 +117,7 @@ Every push to `main` runs both test suites, builds, and deploys to GitHub Pages 
 | Open share link | `GET /shares/{u!base64url(link)}/driveItem` (`Prefer: redeemSharingLink`), `GET /shares/{token}/permission` |
 | List folder | `GET /drives/{driveId}/items/{id}/children?$expand=thumbnails` (follows `@odata.nextLink`) |
 | View / save a file | `GET /drives/{driveId}/items/{id}?$select=id,@microsoft.graph.downloadUrl`, then the short-lived download URL directly |
-| Show a favorite | `GET /drives/{driveId}/items/{id}?$expand=thumbnails` |
+| Show a favorite and the folders above it | `GET /drives/{driveId}/items/{id}?$expand=thumbnails` |
 | Delete | `DELETE /drives/{driveId}/items/{id}` |
 | Rename / move | `PATCH /drives/{driveId}/items/{id}` with `name` / `parentReference.id` |
 | New folder | `POST /drives/{driveId}/items/{parentId}/children` |

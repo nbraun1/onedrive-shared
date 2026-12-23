@@ -41,13 +41,18 @@ const query = () => (share && path.length === 1 ? (queries.get(share.id) ?? "").
 let fillResults: (() => void) | null = null; // redraws the list of the top folder on screen, if any
 
 // What OneDrive said about each favorite, null = no longer there. Kept as long as the addresses in it live.
-const favoriteItems = new Map<string, DriveItem | null>();
+const favoriteItems = new Map<string, { item: DriveItem; crumbs: Crumb[] } | null>();
+const parents = new Map<string, Promise<DriveItem>>(); // the folders above them, each asked for once
 const FAVORITES_TTL = 50 * 60_000;
 let favoritesAt = 0;
 
+function forgetFavorites() {
+  favoriteItems.clear();
+  parents.clear();
+}
 function forgetListings() {
   cache.clear(); // something changed in OneDrive: no cached folder may hide it
-  favoriteItems.clear();
+  forgetFavorites();
   trees.clear();
 }
 
@@ -444,7 +449,7 @@ function itemRow(item: DriveItem, driveId: string, meta: string | false, open: (
   const icon = h("span", { className: "icon" }, isFolder(item) ? "📁" : "📄");
   const thumb = item.thumbnails?.[0]?.[grid ? "large" : "small"]?.url;
   if (thumb) icon.replaceChildren(h("img", { src: thumb, alt: "", loading: "lazy", onerror: () => icon.replaceChildren("📄") }));
-  if (isFolder(item)) {
+  if (isFolder(item) && open) {
     previewLoads.set(icon, async () => {
       const url = (await previewFor(graph.listNewest, driveId, item))?.[grid ? "large" : "small"]?.url;
       if (url) icon.replaceChildren(h("img", { src: url, alt: "", onerror: () => icon.replaceChildren("📁") }));
@@ -657,7 +662,7 @@ function leaveFolder() {
 
 /** The saved link a favorite was marked through; without it the favorite is hidden. */
 const linkOf = (f: Favorite) => shares.find((s) => s.driveId === f.driveId && s.itemId === f.crumbs[0].id);
-const keyOf = (f: Favorite) => `${f.driveId}:${f.item.id}`;
+const keyOf = (f: Favorite) => `${f.driveId}:${f.crumbs[0].id}:${f.item.id}`;
 
 function showFavorites() {
   push({ app: 1, screen: "favorites" });
@@ -668,10 +673,10 @@ function showFavorites() {
 function renderFavorites() {
   leaveFolder();
   if (Date.now() - favoritesAt >= FAVORITES_TTL) {
-    favoriteItems.clear();
+    forgetFavorites();
     favoritesAt = Date.now();
   }
-  const shown = favorites.filter(linkOf).map((f) => ({ f, name: (favoriteItems.get(keyOf(f)) ?? f.item).name }));
+  const shown = favorites.filter(linkOf).map((f) => ({ f, name: (favoriteItems.get(keyOf(f)) ?? f).item.name }));
   shown.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   const folders = shown.map((x) => x.f).filter((f) => f.item.folder);
   const media = shown.map((x) => x.f).filter((f) => !f.item.folder);
@@ -689,23 +694,58 @@ function renderFavorites() {
   );
 }
 
-/** Shows what was saved at once; its current name and picture are asked for when the row scrolls into view. */
-// shortcut: the path is the one it was marked with, so it is outdated after a parent folder is renamed or moved; look the parents up if that bothers
-function favoriteRow(f: Favorite, media: Favorite[]): HTMLLIElement {
+/** The folders from the link down to `f` as they are now, or the saved ones if OneDrive doesn't say or it left the link. */
+async function pathOf(f: Favorite, item: DriveItem): Promise<Crumb[]> {
+  const [root] = f.crumbs;
+  const below: Crumb[] = [];
+  try {
+    for (let id = item.parentReference?.id; id; ) {
+      if (id === root.id) return [root, ...below];
+      const key = `${f.driveId}:${id}`;
+      if (!parents.has(key)) parents.set(key, graph.getItem(f.driveId, id));
+      const folder = await parents.get(key)!;
+      below.unshift({ id, name: folder.name });
+      id = folder.parentReference?.id;
+    }
+  } catch {
+    // offline, or a folder the link doesn't share
+  }
+  return f.crumbs;
+}
+
+/** Makes `button` look and act like `fresh` but keeps the element: a new one would lose the focus or a press in progress. */
+function takeOver(button: HTMLButtonElement, fresh: HTMLButtonElement) {
+  for (const a of fresh.attributes) button.setAttribute(a.name, a.value);
+  button.onclick = fresh.onclick;
+  button.replaceChildren(...fresh.childNodes);
+}
+
+/** Shows what was saved at once; its current name, path and picture are asked for when the row scrolls into view. `li`: the row to redraw. */
+function favoriteRow(f: Favorite, media: Favorite[], li = h("li")): HTMLLIElement {
   const known = favoriteItems.get(keyOf(f));
-  const item: DriveItem = known ?? f.item;
+  const { item, crumbs }: { item: DriveItem; crumbs: Crumb[] } = known ?? f;
   const { name } = item;
   const on = isFavorite(favorites, f);
-  const toggle = h("button", { className: "more", "aria-label": on ? `Remove ${name} from favorites` : `Add ${name} to favorites`, onclick: () => ((favorites = toggleFavorite(f)), redraw()) }, on ? "★" : "☆");
+  const redraw = () => favoriteRow(f, media, li);
+  const toggle = h("button", { className: "more", "aria-label": on ? `Remove ${name} from favorites` : `Add ${name} to favorites`, onclick: () => ((favorites = toggleFavorite(f)), redraw()) }, h("span", {}, on ? "★" : "☆"));
   const gone = known === null;
-  const open = () => (isFolder(item) ? openShare(linkOf(f)!, [...f.crumbs.slice(1), { id: item.id, name }]) : viewFavorites(media, f));
-  const from = [linkOf(f)!.label, ...f.crumbs.slice(1).map((c) => c.name)].join(" › ");
-  const li = itemRow(gone ? { id: item.id, name } : item, f.driveId, gone ? "No longer in OneDrive" : from, gone ? null : open, toggle);
-  const redraw = () => li.replaceWith(favoriteRow(f, media));
+  const open = () => (isFolder(item) ? openShare(linkOf(f)!, [...crumbs.slice(1), { id: item.id, name }]) : viewFavorites(media, f));
+  const from = [linkOf(f)!.label, ...crumbs.slice(1).map((c) => c.name)].join(" › ");
+  const why = "No longer in OneDrive";
+  const row = itemRow(gone ? { id: item.id, name, folder: item.folder } : item, f.driveId, gone ? why : from, gone ? null : open, toggle);
+  if (gone) row.querySelector(".open")!.setAttribute("aria-description", why); // its label hides the text inside
+  li.className = row.className;
+  const old = li.querySelectorAll("button");
+  if (old.length) {
+    row.querySelectorAll("button").forEach((b, i) => takeOver(old[i], b));
+    return li;
+  }
+  li.append(...row.childNodes);
   if (known === undefined) {
     previewLoads.set(li, async () => {
       try {
-        favoriteItems.set(keyOf(f), await graph.getItem(f.driveId, f.item.id));
+        const now = await graph.getItem(f.driveId, f.item.id);
+        favoriteItems.set(keyOf(f), { item: now, crumbs: await pathOf(f, now) });
       } catch (e) {
         if (!(e instanceof GraphError && e.status === 404)) return; // offline or a server error: it may well still be there
         favoriteItems.set(keyOf(f), null);
@@ -720,7 +760,7 @@ function favoriteRow(f: Favorite, media: Favorite[]): HTMLLIElement {
 /** The viewer over the photos and videos on the Favorites screen, which may come from several links. */
 function viewFavorites(media: Favorite[], first: Favorite) {
   const there = media.filter((f) => favoriteItems.get(keyOf(f)) !== null);
-  const from = new Map(there.map((f): [DriveItem, Favorite] => [{ ...(favoriteItems.get(keyOf(f)) ?? f.item) }, f])); // copies: one file may be a favorite of two links
+  const from = new Map(there.map((f): [DriveItem, Favorite] => [(favoriteItems.get(keyOf(f)) ?? f).item, f]));
   const hooks: Star = { has: (i) => isFavorite(favorites, from.get(i)!), toggle: (i) => (favorites = toggleFavorite(from.get(i)!)) };
   showViewer({ app: 1, screen: "favorites" }, () => openViewer(graph, (i) => from.get(i)!.driveId, [...from.keys()], there.indexOf(first), favoritesAt, hooks));
 }

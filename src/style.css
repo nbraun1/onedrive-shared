@@ -182,6 +182,7 @@ dialog.lock > * { max-width: 420px; margin-inline: auto; }
 
 .fav .icon { position: relative; }
 .fav .icon::before { content: "★"; position: absolute; z-index: 1; right: 2px; bottom: 0; font-size: 18px; line-height: 1; color: #ffc83d; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+.favorites li button > * { pointer-events: none; } /* a press belongs to the button: what is in it may be redrawn meanwhile */
 .favorites h2 { margin: 0; padding: 16px 12px 6px; font-size: 1em; color: var(--muted); }
 .to-favorites { width: 100%; padding: 8px 12px; border-bottom: 1px solid var(--line); border-radius: 0; }
 .to-favorites .icon { color: #e0a100; }

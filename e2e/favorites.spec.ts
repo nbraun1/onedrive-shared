@@ -205,6 +205,27 @@ test.describe("Favorites screen", () => {
     await expect(crumbs(page)).toContainText("Beta"); // no dead step left by the viewer
   });
 
+  test("one photo marked through two links is two favorites", async ({ page }) => {
+    const drive = await start(page);
+    drive.add("other.jpg", idOf(drive, "Beta"), false);
+    await item(page, "Beta").click();
+    await mark(page, "other.jpg");
+    await menu(page, "Links");
+    await addLink(page, OTHER_LINK);
+    await mark(page, "other.jpg");
+    await openFavorites(page);
+    await expect(media(page).locator("img")).toHaveCount(2); // both were asked for
+    await expect(media(page).locator("small")).toHaveText(["Friend's folder › Beta", "Beta"]);
+    await item(page, "other.jpg").first().click();
+    await expect(viewer(page)).toContainText("1 / 2");
+    await starButton(page).click();
+    await page.keyboard.press("ArrowRight");
+    await expect(viewer(page)).toContainText("2 / 2");
+    await expect(starButton(page)).toHaveAccessibleName("Remove from favorites");
+    await closeViewer(page);
+    await expect(media(page).locator("small")).toHaveText(["Beta"]);
+  });
+
   test("the star on a row removes, a second press takes it back", async ({ page }) => {
     await start(page);
     await mark(page, "Alpha");
@@ -257,6 +278,119 @@ test.describe("Favorites screen", () => {
     await openFavorites(page);
     await item(page, "Renamed").click();
     await expect(crumbs(page).locator("button")).toHaveText(["Friend's folder", "Renamed"]);
+  });
+
+  test("the star keeps the keyboard focus, so a second press takes it back", async ({ page }) => {
+    await start(page);
+    await mark(page, "Alpha");
+    await openFavorites(page);
+    await page.getByRole("button", { name: "Remove Alpha from favorites" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("button", { name: "Add Alpha to favorites" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("button", { name: "Remove Alpha from favorites" })).toBeFocused();
+  });
+
+  for (const target of ["photo1.jpg", "Remove photo1.jpg from favorites"])
+    test(`a press on "${target}" counts when OneDrive answers in the middle of it`, async ({ page }) => {
+      const drive = await start(page, ["Alpha", "Gallery"]);
+      await mark(page, "photo1.jpg");
+      let answer = () => {};
+      const asked = new Promise<void>((r) => (answer = r));
+      await page.route(new RegExp(`/items/${idOf(drive, "photo1.jpg")}\\?`), async (route) => (await asked, route.fallback()));
+      await openFavorites(page);
+      await item(page, target).hover();
+      await page.mouse.down();
+      answer();
+      await expect(row(page, "photo1.jpg").locator("img")).toBeVisible(); // the answer is on screen
+      await page.mouse.up();
+      if (target === "photo1.jpg") await expect(viewer(page)).toContainText("1 / 1");
+      else await expect(item(page, "Add photo1.jpg to favorites")).toBeVisible();
+    });
+
+  test("a deleted folder still looks like a folder and says why it can't be opened", async ({ page }) => {
+    const drive = await start(page);
+    await mark(page, "Beta");
+    drive.nodes.delete(idOf(drive, "Beta"));
+    await openFavorites(page);
+    await expect(item(page, "Beta")).toBeDisabled();
+    await expect(item(page, "Beta")).toHaveAccessibleDescription("No longer in OneDrive");
+    await expect(row(page, "Beta").locator(".icon")).toHaveText("📁");
+  });
+
+  test("the path follows a renamed parent folder", async ({ page }) => {
+    const drive = await start(page, ["Alpha", "Gallery"]);
+    await mark(page, "photo1.jpg");
+    await mark(page, "photo2.png");
+    await page.getByRole("navigation", { name: "Path" }).getByRole("button", { name: "Alpha" }).click();
+    await mark(page, "Gallery");
+    drive.nodes.get(idOf(drive, "Alpha"))!.name = "Renamed";
+    await openFavorites(page);
+    await expect(row(page, "photo1.jpg")).toContainText("Friend's folder › Renamed › Gallery");
+    await expect(row(page, "photo2.png")).toContainText("Friend's folder › Renamed › Gallery");
+    expect(drive.state.itemCalls["Renamed"]).toBe(1); // asked once for all of them
+    await item(page, "Gallery").click();
+    await expect(crumbs(page).locator("button")).toHaveText(["Friend's folder", "Renamed", "Gallery"]);
+  });
+
+  test("the path follows a favorite that was moved", async ({ page }) => {
+    const drive = await start(page, ["Alpha"]);
+    await mark(page, "Gallery");
+    drive.nodes.get(idOf(drive, "Gallery"))!.parent = idOf(drive, "Beta");
+    await openFavorites(page);
+    await expect(row(page, "Gallery")).toContainText("Friend's folder › Beta");
+    await item(page, "Gallery").click();
+    await expect(item(page, "photo1.jpg")).toBeVisible();
+    await back(page);
+    await expect(crumbs(page).locator("button")).toHaveText(["Friend's folder", "Beta"]);
+  });
+
+  test("the saved path stays when a parent can't be asked for", async ({ page }) => {
+    const drive = await start(page, ["Alpha"]);
+    await mark(page, "Gallery");
+    drive.state.failItem = "Alpha";
+    await openFavorites(page);
+    await expect.poll(() => drive.state.itemCalls["Alpha"]).toBe(1);
+    await expect(row(page, "Gallery")).toContainText("Friend's folder › Alpha");
+    await expect(item(page, "Gallery")).toBeEnabled();
+    await expect(page.locator("#toast")).toBeHidden();
+  });
+
+  test("the saved path stays when a favorite was moved out of its link", async ({ page }) => {
+    const drive = await start(page);
+    drive.add("other.jpg", idOf(drive, "Beta"), false);
+    await menu(page, "Links");
+    await addLink(page, OTHER_LINK);
+    await mark(page, "other.jpg");
+    drive.nodes.get(idOf(drive, "other.jpg"))!.parent = idOf(drive, "Alpha");
+    await openFavorites(page);
+    await expect(row(page, "other.jpg").locator("img")).toBeVisible();
+    await expect(row(page, "other.jpg").locator("small")).toHaveText("Beta");
+  });
+
+  test("history steps saved by an older version still lead to Links", async ({ page }) => {
+    await start(page, ["Alpha"]);
+    await expect(item(page, "Gallery")).toBeVisible();
+    await page.evaluate(() => history.replaceState({ ...history.state, n: undefined }, ""));
+    await menu(page, "Links");
+    await expect(page.getByRole("heading", { name: "Links" })).toBeVisible();
+    expect(await page.evaluate(() => history.state.n)).toBe(0);
+  });
+
+  test("Links is the bottom again after a step into a removed link", async ({ page }) => {
+    await start(page);
+    await menu(page, "Links");
+    await page.getByRole("button", { name: "Actions for Friend's folder" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
+    await expect(page.getByRole("button", { name: "Actions for Friend's folder" })).toHaveCount(0);
+    await page.evaluate(() => history.forward());
+    await expect.poll(() => page.evaluate(() => history.state.n)).toBe(1); // the folder's step shows Links now
+    await expect(page.getByRole("heading", { name: "Links" })).toBeVisible();
+    await addLink(page, OTHER_LINK);
+    await expect(crumbs(page)).toContainText("Beta");
+    await menu(page, "Links");
+    await expect.poll(() => page.evaluate(() => history.state.n)).toBe(0);
   });
 
   test("removing the link hides its favorites, adding it again brings them back", async ({ page }) => {
