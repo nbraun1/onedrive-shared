@@ -1792,6 +1792,7 @@ test.describe("video controls", () => {
 
   test("a held seek bar stays where it is, also at the end, and the video goes on after", async ({ page }) => {
     await play(page);
+    await expect(seek(page)).toBeEnabled(); // the length is known
     const box = (await seek(page).boundingBox())!;
     const y = box.y + box.height / 2;
     const value = () => seek(page).evaluate((el) => Number((el as HTMLInputElement).value));
@@ -1813,6 +1814,7 @@ test.describe("video controls", () => {
   test("a paused video stays paused after seeking", async ({ page }) => {
     await play(page);
     await control(page, "Pause").click();
+    await expect(seek(page)).toBeEnabled(); // the length is known
     const box = (await seek(page).boundingBox())!;
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await expect.poll(() => media(page, "currentTime")).toBeGreaterThan(3);
