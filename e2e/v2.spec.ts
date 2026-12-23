@@ -1833,6 +1833,15 @@ test.describe("video controls", () => {
     expect(await media(page, "muted")).toBe(false);
   });
 
+  test("mute also counts for a video further on", async ({ page }) => {
+    await play(page, "clip.mp4", "z.mp4"); // six files: z.mp4 isn't loaded yet
+    await control(page, "Mute").click();
+    for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowRight");
+    await expect(viewer(page)).toContainText("6 / 6");
+    await expect.poll(() => media(page, "paused")).toBe(false);
+    expect(await media(page, "muted")).toBe(true);
+  });
+
   test("offer Unmute when the browser refused sound", async ({ page }) => {
     await page.addInitScript(() => {
       const real = HTMLMediaElement.prototype.play;
@@ -1888,6 +1897,7 @@ test.describe("video controls", () => {
     await play(page);
     await expect(seek(page)).toBeDisabled();
     await expect(control(page, "Pause")).toBeEnabled();
+    await expect(controls(page).locator(".time")).toHaveText("0:01"); // the time still runs
   });
 
   test("a swipe may start at the bottom of the video", async ({ page }) => {
@@ -1974,6 +1984,66 @@ test.describe("video controls on a desktop browser", () => {
     await control(page, "Play").focus();
     await page.keyboard.press("ArrowRight");
     await expect(viewer(page)).toContainText("2 / 5");
+  });
+
+  test("Alt and an arrow key on the seek bar belong to the browser", async ({ page }) => {
+    await play(page);
+    await control(page, "Pause").click();
+    await seek(page).fill("6");
+    await seek(page).focus();
+    await page.evaluate(() => addEventListener("keydown", (e) => (document.body.dataset.taken = String(e.defaultPrevented))));
+    await page.keyboard.press("Alt+ArrowLeft");
+    expect(await page.evaluate(() => document.body.dataset.taken)).toBe("false");
+    await expect(viewer(page)).toContainText("1 / 5");
+    expect(await media(page, "currentTime")).toBeCloseTo(6, 0);
+  });
+
+  test("a closed viewer loads nothing when an arrow key is pressed", async ({ page }) => {
+    const drive = await play(page);
+    await viewer(page).getByRole("button", { name: "Close" }).click();
+    await expect(page.locator("dialog")).toHaveCount(0); // hidden first, its close event comes a moment later
+    await page.waitForTimeout(300);
+    const before = drive.state.dlRequests.length;
+    await page.keyboard.press("ArrowRight");
+    await page.waitForTimeout(600); // longer than the slide animation
+    expect(drive.state.dlRequests.length).toBe(before);
+  });
+
+  test("in full screen the arrow keys go on seeking after the buttons hid", async ({ page }) => {
+    await play(page);
+    await page.keyboard.press(" ");
+    await control(page, "Full screen").click();
+    const box = (await seek(page).boundingBox())!;
+    await page.mouse.move(...(await centre(page)));
+    await expect.poll(() => buttonsHidden(page)).toBe(false);
+    await page.mouse.click(box.x + box.width * 0.2, box.y + box.height / 2);
+    await page.mouse.move(...(await centre(page)));
+    await expect.poll(() => buttonsHidden(page), { timeout: 5000 }).toBe(true);
+    await page.waitForTimeout(300); // faded out
+    const before = await media(page, "currentTime");
+    await page.keyboard.press("ArrowRight");
+    await expect(viewer(page)).toContainText("1 / 5");
+    await expect.poll(() => media(page, "currentTime")).toBeCloseTo(before + 5, 0);
+  });
+
+  test("the next video in full screen keeps the buttons hidden", async ({ page }) => {
+    await play(page, "clip.mp4", "clip2.mp4");
+    await control(page, "Full screen").click();
+    await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true);
+    await page.keyboard.press("ArrowRight");
+    await expect(viewer(page)).toContainText("2 / 6");
+    expect(await buttonsHidden(page)).toBe(true);
+  });
+
+  test("in full screen the buttons stay while the mouse rests on them", async ({ page }) => {
+    await play(page);
+    await control(page, "Full screen").click();
+    await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true);
+    await page.mouse.move(...(await centre(page)));
+    await expect.poll(() => buttonsHidden(page)).toBe(false);
+    await control(page, "Pause").hover();
+    await page.waitForTimeout(3500);
+    expect(await buttonsHidden(page)).toBe(false);
   });
 
   test("Full screen fills the screen; moving the mouse brings the buttons back for a while", async ({ page }) => {

@@ -263,13 +263,13 @@ export function openViewer(graph: Graph, driveOf: (item: DriveItem) => string, f
   const onKey = (e: KeyboardEvent) => {
     if (document.querySelector("dialog.lock[open]")) return; // the app lock covers the viewer
     if (e.key === "Tab") hideButtons(false); // the hidden buttons must stay reachable without a pointer
+    if (e.ctrlKey || e.metaKey || e.altKey) return; // the browser's own, like Alt+← for Back
     const video = currentVideo();
     const dir = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
     if (dir && video && e.target === seek) {
       e.preventDefault();
       video.currentTime += dir * SEEK_STEP;
     } else if (dir) step(dir);
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === " " && video && !(e.target instanceof HTMLButtonElement)) {
       e.preventDefault();
       togglePlay(video);
