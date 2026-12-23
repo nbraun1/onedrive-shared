@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { listingUrl, loadVideoPrefs, previewUrl, readStart, saveVideoPrefs, slideWindow, viewKind } from "./viewer";
+import { formatTime, listingUrl, loadVideoPrefs, previewUrl, readStart, saveVideoPrefs, slideWindow, viewKind } from "./viewer";
 import { describe } from "vitest";
 
 it.each([
@@ -89,4 +89,15 @@ describe("video prefs", () => {
     saveVideoPrefs({ autoplay: false, loop: false, fullscreen: true }, st);
     expect(loadVideoPrefs(st)).toEqual({ autoplay: false, loop: false, fullscreen: true });
   });
+});
+
+it.each([
+  [0, "0:00"],
+  [9.9, "0:09"],
+  [75, "1:15"],
+  [3725, "1:02:05"],
+  [NaN, "0:00"], // a video whose length isn't known yet
+  [Infinity, "0:00"],
+])("formats %d seconds as %s", (seconds, text) => {
+  expect(formatTime(seconds)).toBe(text);
 });

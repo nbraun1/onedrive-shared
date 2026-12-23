@@ -13,6 +13,18 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   return el;
 }
 
+/** A 24×24 icon drawn from one SVG path: unlike symbols such as ⏸, the iPhone doesn't turn it into an emoji. */
+export function icon(path: string): SVGSVGElement {
+  const make = <K extends "svg" | "path">(tag: K) => document.createElementNS("http://www.w3.org/2000/svg", tag);
+  const svg = make("svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const shape = make("path");
+  shape.setAttribute("d", path);
+  svg.append(shape);
+  return svg;
+}
+
 export function dialog(...children: Node[]): HTMLDialogElement {
   const d = h("dialog", {}, ...children);
   d.addEventListener("close", () => d.remove());

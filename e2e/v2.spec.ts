@@ -119,7 +119,7 @@ test.describe("viewer", () => {
     await expect(viewer(page)).toContainText("3 / 5");
     await expect(original(page)).toHaveAttribute("src", /photo1\.jpg\?l=1$/);
     expect(drive.state.itemGets).toBe(0); // the listing already carried the download URL
-    await viewer(page).getByRole("button", { name: "Next" }).click();
+    await page.keyboard.press("ArrowRight");
     await expect(viewer(page)).toContainText("photo2.png");
     await expect(viewer(page)).toContainText("4 / 5");
     await page.keyboard.press("ArrowRight");
@@ -197,8 +197,8 @@ test.describe("viewer", () => {
     await gallery(page, (s) => ((s.listingUrls = false), (s.dlDelayMs = 400)));
     await page.getByRole("button", { name: "clip.mp4", exact: true }).click();
     await expect(viewer(page)).toContainText("1 / 5");
-    await viewer(page).getByRole("button", { name: "Next" }).click();
-    await viewer(page).getByRole("button", { name: "Next" }).click();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
     await expect(viewer(page)).toContainText("3 / 5");
     await expect(original(page)).toHaveAttribute("src", /photo1\.jpg/);
     await page.waitForTimeout(1000);
@@ -530,7 +530,7 @@ test.describe("fast viewer review fixes", () => {
     const drive = await many(page);
     await expect(viewer(page)).toContainText("11 / 40");
     await page.waitForTimeout(300);
-    await viewer(page).getByRole("button", { name: "Next" }).click();
+    await page.keyboard.press("ArrowRight");
     await page.keyboard.press("Escape");
     await page.waitForTimeout(600);
     expect(fetchedNames(drive)).not.toContain("img23.jpg");
@@ -1220,7 +1220,7 @@ test.describe("desktop zoom", () => {
     await expect(viewer(page)).toContainText("1 / 5");
     for (let i = 0; i < 4; i++) await zoomIn(page).click();
     const box = (await viewer(page).locator(".stage").boundingBox())!;
-    const y = box.y + box.height / 3; // above the video's controls
+    const y = box.y + box.height / 3;
     await page.mouse.move(box.x + box.width * 0.8, y);
     await page.mouse.down();
     await page.mouse.move(box.x + box.width * 0.05, y, { steps: 5 });
@@ -1229,7 +1229,7 @@ test.describe("desktop zoom", () => {
     await expect(viewer(page)).toContainText("1 / 5");
   });
 
-  test("a zoomed video hides its controls and Space plays it", async ({ page }) => {
+  test("Space plays a zoomed video", async ({ page }) => {
     await page.addInitScript(() => {
       localStorage.setItem("video", '{"autoplay":false}'); // only Space may start it here
       const w = window as unknown as { plays: number };
@@ -1243,15 +1243,11 @@ test.describe("desktop zoom", () => {
     await page.route(/clip\.mp4/, () => {}); // never answers: the fake bytes would turn the player into an error
     await page.getByRole("button", { name: "clip.mp4", exact: true }).click();
     await expect(viewer(page)).toContainText("1 / 5");
-    const video = viewer(page).locator(".slide.current video");
-    await zoomIn(page).click();
+    await page.keyboard.press("+");
     expect(await transform(page, "video")).toContain("scale(1.25)");
-    await expect(video).not.toHaveAttribute("controls");
-    await video.focus();
     await page.keyboard.press(" ");
     expect(await page.evaluate(() => (window as unknown as { plays: number }).plays)).toBe(1);
     await fit(page).click();
-    await expect(video).toHaveAttribute("controls");
     expect(await transform(page, "video")).toBe("");
   });
 });
@@ -1640,7 +1636,7 @@ test.describe("video playback", () => {
 
   test("full screen by default hides the bar for videos only", async ({ page }) => {
     await stubPlay(page, 0, { fullscreen: true });
-    await gallery(page);
+    await gallery(page, (s) => (s.playable = true));
     await open(page, "notes.txt");
     expect(await full(page)).toBe(false);
     await page.keyboard.press("ArrowLeft");
@@ -1669,7 +1665,7 @@ test.describe("video playback", () => {
 
   test("Tab brings the buttons back after Full screen", async ({ page }) => {
     await stubPlay(page);
-    await gallery(page);
+    await gallery(page, (s) => (s.playable = true));
     await open(page, "clip.mp4");
     await viewer(page).getByRole("button", { name: "Full screen" }).click();
     await expect.poll(() => full(page)).toBe(true);
@@ -1677,20 +1673,9 @@ test.describe("video playback", () => {
     await expect.poll(() => full(page)).toBe(false);
   });
 
-  test("the bar gets no third row on videos", async ({ page }) => {
-    await stubPlay(page);
-    await gallery(page);
-    await open(page, "notes.txt");
-    const height = () => viewer(page).locator(".bar").evaluate((b) => b.getBoundingClientRect().height);
-    const text = await height();
-    await page.keyboard.press("ArrowLeft");
-    await expect(viewer(page)).toContainText("1 / 5");
-    expect(await height()).toBeLessThan(text + 40); // ⛶ sits beside the title; another row of buttons would add 46 px
-  });
-
   test("the Full screen button works for this video only", async ({ page }) => {
     await stubPlay(page);
-    await gallery(page);
+    await gallery(page, (s) => (s.playable = true));
     await open(page, "clip.mp4");
     const button = viewer(page).getByRole("button", { name: "Full screen" });
     expect(await full(page)).toBe(false);
@@ -1704,5 +1689,271 @@ test.describe("video playback", () => {
     await expect(viewer(page)).toContainText("1 / 5");
     expect(await full(page)).toBe(false);
     await expect(button).toBeVisible();
+  });
+});
+
+const clip = (page: Page) => viewer(page).locator(".slide.current video");
+const controls = (page: Page) => viewer(page).getByRole("group", { name: "Video controls" });
+const control = (page: Page, name: string) => controls(page).getByRole("button", { name, exact: true });
+const seek = (page: Page) => controls(page).getByRole("slider", { name: "Seek" });
+const media = <K extends "paused" | "muted" | "currentTime">(page: Page, key: K) =>
+  clip(page).evaluate((v, k) => (v as HTMLVideoElement)[k as "paused"], key as "paused") as Promise<HTMLVideoElement[K]>;
+const buttonsHidden = (page: Page) => viewer(page).evaluate((d) => d.classList.contains("immersive"));
+/** Opens a file of the gallery, whose video really plays; `extra` files are added to the folder first. */
+async function play(page: Page, name = "clip.mp4", ...extra: string[]) {
+  const drive = await gallery(page, (s) => (s.playable = true));
+  if (extra.length) {
+    const folder = [...drive.nodes.values()].find((n) => n.name === "Gallery")!;
+    for (const e of extra) drive.add(e, folder.id, false);
+    await page.reload();
+  }
+  await page.getByRole("button", { name, exact: true }).click();
+  if (name.endsWith(".mp4")) await expect.poll(() => media(page, "paused")).toBe(false);
+  return drive;
+}
+
+test.describe("viewer buttons on a phone", () => {
+  /** One row, and every button inside the screen. */
+  async function expectOneRow(page: Page) {
+    const bar = viewer(page).locator(".bar");
+    const box = (await bar.boundingBox())!;
+    expect(box.height).toBeLessThan(70);
+    for (const b of await bar.getByRole("button").all()) {
+      const r = (await b.boundingBox())!;
+      expect(r.x).toBeGreaterThanOrEqual(0);
+      expect(r.x + r.width).toBeLessThanOrEqual(box.width);
+      expect(Math.min(r.width, r.height)).toBeGreaterThanOrEqual(44);
+    }
+  }
+
+  test("sit in one row, also with a long file name and a long Save text", async ({ page }) => {
+    await stubShare(page);
+    const long = `${"Summer holiday ".repeat(8)}.jpg`;
+    await play(page, long, long);
+    await expectOneRow(page);
+    await viewer(page).getByRole("button", { name: "Save" }).click();
+    await expect(viewer(page).getByRole("button", { name: "Save to Photos" })).toBeVisible();
+    await expectOneRow(page);
+  });
+
+  test("sit in one row on videos too", async ({ page }) => {
+    await play(page);
+    await expectOneRow(page);
+  });
+
+  test("the arrows don't cover the picture, but stay there for screen readers", async ({ page }) => {
+    await play(page, "photo1.jpg");
+    const next = viewer(page).getByRole("button", { name: "Next" });
+    await expect(next).toBeEnabled();
+    expect(await next.evaluate((b) => getComputedStyle(b).opacity)).toBe("0");
+    expect(await next.evaluate((b) => getComputedStyle(b).pointerEvents)).toBe("none"); // a tap there reaches the photo
+    await next.focus();
+    await page.keyboard.press("Enter");
+    await expect(viewer(page)).toContainText("4 / 5");
+  });
+});
+
+test.describe("video controls", () => {
+  test("replace the browser's own and pause and play", async ({ page }) => {
+    await play(page);
+    await expect(clip(page)).not.toHaveAttribute("controls");
+    await control(page, "Pause").click();
+    expect(await media(page, "paused")).toBe(true);
+    await control(page, "Play").click();
+    await expect.poll(() => media(page, "paused")).toBe(false);
+    await expect(control(page, "Pause")).toBeVisible();
+  });
+
+  test("seek and show the time", async ({ page }) => {
+    await play(page);
+    await control(page, "Pause").click();
+    await seek(page).fill("6");
+    await expect.poll(() => media(page, "currentTime")).toBeCloseTo(6, 0);
+    await expect(controls(page)).toContainText(/0:0[56] \/ 0:0\d/);
+  });
+
+  test("mute stays for the next video", async ({ page }) => {
+    await play(page, "clip.mp4", "clip2.mp4");
+    expect(await media(page, "muted")).toBe(false);
+    await control(page, "Mute").click();
+    expect(await media(page, "muted")).toBe(true);
+    await page.keyboard.press("ArrowRight");
+    await expect(viewer(page)).toContainText("2 / 6");
+    expect(await media(page, "muted")).toBe(true);
+    await control(page, "Unmute").click();
+    expect(await media(page, "muted")).toBe(false);
+  });
+
+  test("offer Unmute when the browser refused sound", async ({ page }) => {
+    await page.addInitScript(() => {
+      const real = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = function () {
+        return this.muted ? real.call(this) : Promise.reject(new DOMException("no", "NotAllowedError"));
+      };
+    });
+    await play(page);
+    await expect(control(page, "Unmute")).toBeVisible();
+  });
+
+  test("a tap on the video hides them with the buttons and keeps it playing", async ({ page }) => {
+    await play(page);
+    const box = (await viewer(page).locator(".stage").boundingBox())!;
+    const tap = () => page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await tap();
+    await expect(controls(page)).toBeHidden();
+    await expect(viewer(page).locator(".bar")).toBeHidden();
+    expect(await media(page, "paused")).toBe(false);
+    await tap();
+    await expect(controls(page)).toBeVisible();
+    await expect(viewer(page).locator(".bar")).toBeVisible();
+  });
+
+  test("only videos have them", async ({ page }) => {
+    await play(page);
+    await expect(controls(page)).toBeVisible();
+    for (const n of [2, 3, 4, 5]) {
+      await page.keyboard.press("ArrowRight");
+      await expect(viewer(page)).toContainText(`${n} / 5`);
+      await expect(controls(page)).toBeHidden();
+    }
+    await expect(viewer(page).locator(".slide.current audio")).toHaveAttribute("controls");
+  });
+
+  test("a video that can't be played has none", async ({ page }) => {
+    await gallery(page);
+    await page.getByRole("button", { name: "clip.mp4", exact: true }).click();
+    await expect(viewer(page)).toContainText("Can't show this file here");
+    await expect(controls(page)).toBeHidden();
+  });
+
+  test("a video that can't be played shows the way out in full screen too", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("video", '{"fullscreen":true}'));
+    await gallery(page);
+    await page.getByRole("button", { name: "clip.mp4", exact: true }).click();
+    await expect(viewer(page)).toContainText("Can't show this file here");
+    expect(await buttonsHidden(page)).toBe(false);
+  });
+
+  test("a video of unknown length can't be seeked", async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(HTMLMediaElement.prototype, "duration", { get: () => Infinity }));
+    await play(page);
+    await expect(seek(page)).toBeDisabled();
+    await expect(control(page, "Pause")).toBeEnabled();
+  });
+
+  test("a swipe may start at the bottom of the video", async ({ page }) => {
+    await play(page);
+    const box = (await clip(page).boundingBox())!;
+    const y = box.y + box.height - 5;
+    await page.mouse.move(box.x + box.width - 5, y);
+    await page.mouse.down();
+    await page.mouse.move(box.x - 60, y, { steps: 5 });
+    await page.mouse.up();
+    await expect(viewer(page)).toContainText("2 / 5");
+  });
+
+  test("a video that waits for data shows a spinner", async ({ page }) => {
+    await gallery(page);
+    await page.route(/clip\.mp4/, () => {}); // never answers
+    await page.getByRole("button", { name: "clip.mp4", exact: true }).click();
+    const stage = viewer(page).locator(".stage");
+    await expect(stage).toHaveClass(/buffering/);
+    await page.keyboard.press("ArrowRight");
+    await expect(viewer(page)).toContainText("2 / 5");
+    await expect(stage).not.toHaveClass(/buffering/);
+  });
+});
+
+test.describe("video controls on a desktop browser", () => {
+  const { defaultBrowserType: _, ...desktop } = devices["Desktop Chrome"];
+  test.use(desktop);
+  const centre = async (page: Page) => {
+    const box = (await viewer(page).locator(".stage").boundingBox())!;
+    return [box.x + box.width / 2, box.y + box.height / 2] as const;
+  };
+
+  test("a click only pauses and plays", async ({ page }) => {
+    await play(page);
+    await page.mouse.click(...(await centre(page)));
+    await expect.poll(() => media(page, "paused")).toBe(true);
+    expect(await buttonsHidden(page)).toBe(false);
+    await page.mouse.click(...(await centre(page)));
+    await expect.poll(() => media(page, "paused")).toBe(false);
+    expect(await buttonsHidden(page)).toBe(false);
+  });
+
+  test("Space right after opening pauses instead of pressing a button", async ({ page }) => {
+    await play(page);
+    await page.keyboard.press(" ");
+    await expect.poll(() => media(page, "paused")).toBe(true);
+    await expect(viewer(page)).toBeVisible();
+  });
+
+  test("Space on a button presses only that button", async ({ page }) => {
+    await play(page);
+    await control(page, "Mute").focus();
+    await page.keyboard.press(" ");
+    await expect(control(page, "Unmute")).toBeVisible();
+    expect(await media(page, "paused")).toBe(false);
+  });
+
+  test("arrow keys seek on the seek bar and change the file elsewhere", async ({ page }) => {
+    await play(page);
+    await control(page, "Pause").click();
+    await seek(page).fill("1");
+    await seek(page).focus();
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(() => media(page, "currentTime")).toBeCloseTo(6, 0);
+    await page.keyboard.press("ArrowLeft");
+    await expect.poll(() => media(page, "currentTime")).toBeCloseTo(1, 0);
+    await expect(viewer(page)).toContainText("1 / 5");
+    await control(page, "Play").focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(viewer(page)).toContainText("2 / 5");
+  });
+
+  test("Full screen fills the screen; moving the mouse brings the buttons back for a while", async ({ page }) => {
+    await play(page);
+    const real = () => page.evaluate(() => !!document.fullscreenElement);
+    await control(page, "Full screen").click();
+    await expect.poll(real).toBe(true);
+    expect(await buttonsHidden(page)).toBe(true);
+    const [x, y] = await centre(page);
+    await page.mouse.move(x, y);
+    await page.mouse.move(x + 20, y);
+    await expect.poll(() => buttonsHidden(page)).toBe(false);
+    await expect.poll(() => buttonsHidden(page), { timeout: 5000 }).toBe(true);
+    await page.mouse.move(x, y);
+    await control(page, "Full screen").click();
+    await expect.poll(real).toBe(false);
+    expect(await buttonsHidden(page)).toBe(false);
+    await page.mouse.move(x, y);
+    await page.waitForTimeout(3500);
+    expect(await buttonsHidden(page)).toBe(false); // back to normal: nothing hides by itself
+  });
+
+  test("closing the viewer leaves the full screen", async ({ page }) => {
+    await play(page);
+    await control(page, "Full screen").click();
+    await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true);
+    await page.evaluate(() => history.back());
+    await expect(viewer(page)).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(false);
+  });
+
+  test("the arrows change the file", async ({ page }) => {
+    await play(page);
+    await viewer(page).getByRole("button", { name: "Next" }).click();
+    await expect(viewer(page)).toContainText("2 / 5");
+    await viewer(page).getByRole("button", { name: "Previous" }).click();
+    await expect(viewer(page)).toContainText("1 / 5");
+  });
+
+  test("stay usable while the video is zoomed", async ({ page }) => {
+    await play(page);
+    await viewer(page).getByRole("button", { name: "Zoom in" }).click();
+    await control(page, "Pause").click();
+    expect(await media(page, "paused")).toBe(true);
+    await page.keyboard.press("0");
   });
 });

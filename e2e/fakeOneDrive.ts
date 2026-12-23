@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { Page, Route } from "@playwright/test";
 
 export const EDIT_LINK = "https://1drv.ms/f/s!EditLink";
@@ -12,6 +13,7 @@ const WAV = (() => {
   b.writeUInt32LE(8000, 24); b.writeUInt32LE(8000, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34); b.write("data", 36); b.writeUInt32LE(n, 40); b.fill(128, 44);
   return b;
 })();
+const CLIP = readFileSync(new URL("./clip.webm", import.meta.url)); // 9 seconds, no sound
 const MIME: Record<string, string> = { jpg: "image/jpeg", png: "image/png", mp4: "video/mp4", txt: "text/plain", pdf: "application/pdf", wav: "audio/wav" };
 const token = (link: string) => "u!" + Buffer.from(link).toString("base64url");
 
@@ -40,7 +42,7 @@ export async function fakeOneDrive(page: Page) {
   add("deep.txt", add("Deep", many.id, true).id, false);
   const beta = [...nodes.values()].find((n) => n.name === "Beta")!;
 
-  const state = { failList: false, failUploadName: "", delayMs: 0, slowFolder: "", dlDelayMs: 0, failDownloadUrl: false, dlResponse: null as null | { status: number; body: unknown }, dlCalls: 0, itemGets: 0, listCalls: {} as Record<string, number>, previewCalls: {} as Record<string, number>, failPreview: false, walkCalls: {} as Record<string, number>, failWalk: "", listingUrls: true, noThumbs: false, dlFileDelayMs: 0, failOriginal: "", mimeOf: {} as Record<string, string>, dlRequests: [] as { url: string; range?: string }[] };
+  const state = { failList: false, failUploadName: "", delayMs: 0, slowFolder: "", dlDelayMs: 0, failDownloadUrl: false, dlResponse: null as null | { status: number; body: unknown }, dlCalls: 0, itemGets: 0, listCalls: {} as Record<string, number>, previewCalls: {} as Record<string, number>, failPreview: false, walkCalls: {} as Record<string, number>, failWalk: "", listingUrls: true, noThumbs: false, dlFileDelayMs: 0, failOriginal: "", mimeOf: {} as Record<string, string>, playable: false, dlRequests: [] as { url: string; range?: string }[] };
   const children = (id: string) => [...nodes.values()].filter((n) => n.parent === id);
   const exists = (parent: string, name: string, except?: string) =>
     children(parent).some((n) => n.name.toLowerCase() === name.toLowerCase() && n.id !== except);
@@ -156,6 +158,10 @@ export async function fakeOneDrive(page: Page) {
     if (name === state.failOriginal) return route.fulfill({ headers, status: 500, body: "nope" });
     if (name.endsWith(".txt")) return route.fulfill({ headers, contentType: "text/plain", body: "Hello from notes" });
     if (name.endsWith(".wav")) return route.fulfill({ headers, contentType: "audio/wav", body: WAV });
+    if (name.endsWith(".mp4") && state.playable) {
+      const from = Number(/bytes=(\d+)-/.exec(req.headers()["range"] ?? "")?.[1] ?? 0); // seeking needs partial answers
+      return route.fulfill({ headers: { ...headers, "Accept-Ranges": "bytes", "Content-Range": `bytes ${from}-${CLIP.length - 1}/${CLIP.length}` }, status: 206, contentType: "video/webm", body: CLIP.subarray(from) });
+    }
     if (name.endsWith(".mp4")) return route.fulfill({ headers, contentType: "video/mp4", body: Buffer.from("not a video") });
     // photo2 is a big portrait image, larger than any test viewport
     if (name === "photo2.png")

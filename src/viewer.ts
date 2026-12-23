@@ -1,4 +1,4 @@
-import { dialog, h } from "./dom";
+import { dialog, h, icon } from "./dom";
 import { GraphError, type DriveItem, type Graph } from "./graph";
 
 export type ViewKind = "image" | "video" | "audio" | "text";
@@ -59,6 +59,36 @@ export function slideWindow(index: number, count: number, radius = 2): number[] 
   return out;
 }
 
+/** 75 → "1:15"; an unknown length (NaN, Infinity) counts as 0. */
+export function formatTime(seconds: number): string {
+  const s = Number.isFinite(seconds) ? Math.floor(seconds) : 0;
+  const two = (n: number) => String(n).padStart(2, "0");
+  const min = Math.floor(s / 60) % 60;
+  return s < 3600 ? `${min}:${two(s % 60)}` : `${Math.floor(s / 3600)}:${two(min)}:${two(s % 60)}`;
+}
+
+const ICONS = {
+  close: "M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z",
+  external: "M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z",
+  play: "M8 5v14l11-7z",
+  pause: "M6 19h4V5H6v14zm8-14v14h4V5h-4z",
+  sound: "M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05A4.5 4.5 0 0 0 16.5 12zM14 3.23v2.06a7 7 0 0 1 0 13.42v2.06a9 9 0 0 0 0-17.54z",
+  muted: "M3 9v6h4l5 5V4L7 9H3zm18.5.9-1.4-1.4-2.1 2.1-2.1-2.1-1.4 1.4 2.1 2.1-2.1 2.1 1.4 1.4 2.1-2.1 2.1 2.1 1.4-1.4-2.1-2.1z",
+  full: "M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z",
+};
+
+/** Gives an icon button its picture, its name and the same text as a tooltip. */
+function dress(button: HTMLButtonElement, name: string, picture: keyof typeof ICONS) {
+  if (button.title === name) return button;
+  button.title = name;
+  button.setAttribute("aria-label", name);
+  button.replaceChildren(icon(ICONS[picture]));
+  return button;
+}
+const iconButton = (name: string, picture: keyof typeof ICONS, onclick: () => void) => dress(h("button", { className: "pic", onclick }), name, picture);
+
+const IDLE_MS = 3000; // full screen with a mouse: the buttons go away again after this
+const SEEK_STEP = 5; // seconds per arrow key on the seek bar
 const TEXT_LIMIT = 1024 * 1024;
 const BLOB_LIMIT = 200 * 1024 * 1024; // larger files would exhaust an iPhone's memory as a blob
 const ZOOM_STEP = 1.25;
@@ -108,6 +138,9 @@ export function openViewer(graph: Graph, driveId: string, files: DriveItem[], st
   const prefs = loadVideoPrefs();
   let outside = false; // the bars' state for files that aren't videos, kept while videos use their own
   let wasVideo = false;
+  let muted = false; // the user's choice, kept for the next video
+  let full = false; // this video fills the screen: with a mouse, moving it shows the buttons for a moment
+  let idle: number | undefined;
 
   const title = h("span", { className: "title" });
   const counter = h("span", { className: "counter" });
@@ -120,30 +153,91 @@ export function openViewer(graph: Graph, driveId: string, files: DriveItem[], st
   const zoomOut = h("button", { "aria-label": "Zoom out", onclick: () => zoomTo(zoom.s / ZOOM_STEP) }, "−");
   const zoomIn = h("button", { "aria-label": "Zoom in", onclick: () => zoomTo(zoom.s * ZOOM_STEP) }, "+");
   const fit = h("button", { "aria-label": "Fit", onclick: () => zoomTo(1) }, "Fit");
-  const fullScreen = h("button", { className: "full", "aria-label": "Full screen", onclick: () => d.classList.add("immersive") }, "⛶"); // in the title row: the phone's second row has no room left
-  const d = dialog(
-    h("div", { className: "bar" }, title, fullScreen, counter, mouse && zoomOut, mouse && zoomIn, mouse && fit, save, h("button", { onclick: openInOneDrive }, "Open in OneDrive"), h("button", { onclick: () => d.close() }, "Close")),
+  const currentVideo = () => slides.get(index)?.querySelector("video") ?? null;
+  const togglePlay = (v: HTMLVideoElement) => (v.paused ? void v.play().catch(() => {}) : v.pause());
+  const playPause = iconButton("Play", "play", () => togglePlay(currentVideo()!));
+  const seek = h("input", { type: "range", min: "0", step: "any", "aria-label": "Seek", oninput: () => (currentVideo()!.currentTime = Number(seek.value)) });
+  const time = h("span", { className: "time" });
+  const mute = iconButton("Mute", "sound", () => {
+    muted = !currentVideo()!.muted;
+    for (const s of slides.values()) s.querySelectorAll("video").forEach((v) => (v.muted = muted));
+  });
+  const controls = h("div", { className: "controls", role: "group", "aria-label": "Video controls" }, playPause, seek, time, mute, iconButton("Full screen", "full", () => toggleFull()));
+  const heading = h("div", { className: "heading" }, title, counter);
+  // One element around everything: a <dialog> itself can't go full screen.
+  const frame = h(
+    "div",
+    { className: "frame" },
+    h("div", { className: "bar" }, iconButton("Close", "close", () => d.close()), heading, mouse && zoomOut, mouse && zoomIn, mouse && fit, save, iconButton("Open in OneDrive", "external", openInOneDrive)),
     stage,
     prev,
     next,
+    controls,
   );
-  d.className = "viewer";
+  const d = dialog(frame);
+  d.className = mouse ? "viewer" : "viewer touch";
   d.setAttribute("aria-label", "Viewer");
+  stage.tabIndex = -1;
+  stage.focus(); // not on Close: Space plays the video
+  const hideButtons = (on: boolean) => d.classList.toggle("immersive", on);
+
+  /** Makes the control bar show the current video's state; hidden for everything else. */
+  function sync() {
+    const v = currentVideo();
+    controls.hidden = !v;
+    stage.classList.toggle("buffering", !!v && !v.paused && v.readyState < HTMLMediaElement.HAVE_FUTURE_DATA);
+    if (!v) {
+      if (wasVideo) hideButtons((full = false)); // a broken video: its message needs the way out
+      return;
+    }
+    dress(playPause, v.paused ? "Play" : "Pause", v.paused ? "play" : "pause");
+    dress(mute, v.muted ? "Unmute" : "Mute", v.muted ? "muted" : "sound");
+    const length = Number.isFinite(v.duration) ? v.duration : 0;
+    seek.disabled = !length;
+    seek.max = String(length);
+    seek.value = String(v.currentTime);
+    time.textContent = formatTime(v.currentTime) + (length ? ` / ${formatTime(length)}` : "");
+    seek.setAttribute("aria-valuetext", time.textContent);
+  }
+
+  /** Hides the buttons; with a mouse the browser goes full screen too (the iPhone can't, and there a tap brings the buttons back). */
+  function toggleFull() {
+    if (document.fullscreenElement) return void document.exitFullscreen();
+    full = true;
+    hideButtons(true);
+    if (mouse) frame.requestFullscreen?.().catch(() => {}); // refused: the buttons are hidden all the same
+  }
+  frame.addEventListener("fullscreenchange", () => {
+    if (document.fullscreenElement) return;
+    full = false; // left with the button or Esc
+    hideButtons(false);
+  });
+  if (mouse)
+    frame.addEventListener("pointermove", () => {
+      if (!full) return;
+      hideButtons(false);
+      clearTimeout(idle);
+      idle = window.setTimeout(() => full && !frame.querySelector(".bar:hover, .controls:hover") && hideButtons(true), IDLE_MS);
+    });
+
   // On window, not the dialog: focus can fall back to <body> when the focused Save button gets disabled.
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === "Tab") d.classList.remove("immersive"); // the hidden buttons must stay reachable without a pointer
-    if (e.key === "ArrowLeft") step(-1);
-    if (e.key === "ArrowRight") step(1);
-    if (!mouse || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "Tab") hideButtons(false); // the hidden buttons must stay reachable without a pointer
+    const video = currentVideo();
+    const dir = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
+    if (dir && video && e.target === seek) {
+      e.preventDefault();
+      video.currentTime += dir * SEEK_STEP;
+    } else if (dir) step(dir);
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === " " && video && !(e.target instanceof HTMLButtonElement)) {
+      e.preventDefault();
+      togglePlay(video);
+    }
+    if (!mouse) return;
     if (e.key === "+" || e.key === "=") zoomTo(zoom.s * ZOOM_STEP);
     if (e.key === "-") zoomTo(zoom.s / ZOOM_STEP);
     if (e.key === "0") zoomTo(1);
-    const video = zoom.s > 1 && slides.get(index)?.querySelector("video");
-    if (e.key === " " && video) {
-      e.preventDefault(); // a focused video would toggle itself as well
-      if (video.paused) void video.play();
-      else video.pause();
-    }
   };
   window.addEventListener("keydown", onKey);
   // pinch-zoomed on a phone: one finger must pan sideways too, not only up and down (see .zoomed in style.css)
@@ -155,6 +249,7 @@ export function openViewer(graph: Graph, driveId: string, files: DriveItem[], st
     seq++; // stops a running Save and late async results
     if (animating) clearTimeout(animating.timer);
     animating = null;
+    clearTimeout(idle);
     window.removeEventListener("keydown", onKey);
     window.visualViewport?.removeEventListener("resize", onViewport);
     for (const i of [...slides.keys()]) drop(i);
@@ -218,11 +313,18 @@ export function openViewer(graph: Graph, driveId: string, files: DriveItem[], st
       };
       urlFor(item).then((u) => live() && (img.src = u), (e) => void (live() && fallback(`Download link: ${describe(e)}`)));
     } else if (kind === "video" || kind === "audio") {
-      const media = h(kind, { controls: true, playsInline: true, preload: "none" });
-      if (kind === "video" && poster) media.setAttribute("poster", poster);
-      if (kind === "video") media.loop = prefs.loop;
-      media.onerror = () =>
-        slide.replaceChildren(message(["Can't show this file here", `${kind === "video" ? "Video" : "Audio"} could not be played (code ${media.error?.code ?? "?"})`]));
+      const media = h(kind, { controls: kind === "audio", playsInline: true, preload: "none" });
+      if (kind === "video") {
+        if (poster) media.setAttribute("poster", poster);
+        media.loop = prefs.loop;
+        media.muted = muted;
+        for (const e of ["play", "pause", "timeupdate", "durationchange", "volumechange", "waiting", "playing", "canplay"]) media.addEventListener(e, sync);
+      }
+      const fail = (reason: string) => {
+        slide.replaceChildren(message(["Can't show this file here", reason]));
+        sync();
+      };
+      media.onerror = () => fail(`${kind === "video" ? "Video" : "Audio"} could not be played (code ${media.error?.code ?? "?"})`);
       slide.append(media);
       urlFor(item).then(
         (u) => {
@@ -230,7 +332,7 @@ export function openViewer(graph: Graph, driveId: string, files: DriveItem[], st
           media.src = u;
           if (slide.classList.contains("current")) autoplay(media);
         },
-        (e) => live() && slide.replaceChildren(message(["Can't show this file here", `Download link: ${describe(e)}`])),
+        (e) => void (live() && fail(`Download link: ${describe(e)}`)),
       );
     } else slide.append(h("p", { className: "hint" }, item.name)); // text loads only when it becomes current
     return slide;
@@ -317,12 +419,13 @@ export function openViewer(graph: Graph, driveId: string, files: DriveItem[], st
     if (viewKind(item) === "text" && !current.querySelector("pre, .hint button")) loadText(index, current);
     const isVideo = viewKind(item) === "video";
     if (isVideo && !wasVideo) outside = d.classList.contains("immersive");
-    if (isVideo) d.classList.toggle("immersive", prefs.fullscreen);
-    else if (wasVideo) d.classList.toggle("immersive", outside);
+    full = isVideo && (prefs.fullscreen || !!document.fullscreenElement);
+    if (isVideo) hideButtons(full);
+    else if (wasVideo) hideButtons(outside);
     wasVideo = isVideo;
-    fullScreen.hidden = !isVideo;
     d.classList.toggle("photo", viewKind(item) === "image"); // photos take every touch: the app pinches and pans them
     applyZoom();
+    sync();
   }
 
   /* ---------- zoom (desktop buttons/wheel/keys; pinch on photos) ---------- */
@@ -348,10 +451,7 @@ export function openViewer(graph: Graph, driveId: string, files: DriveItem[], st
     zoom.x = Math.max(-mx, Math.min(mx, zoom.x)); // keep the photo on the stage
     zoom.y = Math.max(-my, Math.min(my, zoom.y));
     const t = zoom.s === 1 ? "" : `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})`;
-    for (const el of els) {
-      el.style.transform = t;
-      if (el instanceof HTMLVideoElement) el.controls = zoom.s === 1; // the controls would scale and move away
-    }
+    for (const el of els) el.style.transform = t;
     zoomOut.disabled = fit.disabled = zoom.s === 1;
     zoomIn.disabled = !els.length || zoom.s >= MAX_ZOOM;
   }
@@ -449,7 +549,7 @@ export function openViewer(graph: Graph, driveId: string, files: DriveItem[], st
       return;
     }
     const t = e.target;
-    if (t instanceof HTMLMediaElement) {
+    if (t instanceof HTMLAudioElement) {
       const r = t.getBoundingClientRect();
       if (e.clientY > r.top + r.height * 0.75) return; // the controls live at the bottom
     }
@@ -509,8 +609,10 @@ export function openViewer(graph: Graph, driveId: string, files: DriveItem[], st
     const { dx, horizontal } = drag;
     drag = null;
     if (horizontal === null) {
-      // a tap on the photo/video toggles focus mode; taps on buttons or text do their own thing
-      if (!(e.target as Element).closest("button, a, .text")) d.classList.toggle("immersive");
+      if ((e.target as Element).closest("button, a, .text")) return; // these do their own thing
+      const video = e.pointerType === "mouse" && currentVideo();
+      if (video) togglePlay(video); // a click, as on any video site; a tap shows and hides the buttons
+      else d.classList.toggle("immersive");
       return;
     }
     if (!horizontal && !dx) return;

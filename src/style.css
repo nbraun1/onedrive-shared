@@ -82,16 +82,26 @@ dialog.viewer {
   background: #000; color: #fff;
 }
 dialog.viewer[open] { display: flex; flex-direction: column; }
-.viewer .bar {
-  position: absolute; top: 0; left: 0; right: 0; z-index: 1; /* over the photo, so hiding it doesn't move the photo */
-  background: linear-gradient(rgb(0 0 0 / 0.75), rgb(0 0 0 / 0));
-  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
-  padding: calc(6px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) 6px calc(8px + env(safe-area-inset-left));
+.viewer .frame { flex: 1; min-height: 0; width: 100%; position: relative; display: flex; flex-direction: column; background: #000; }
+.viewer .bar, .viewer .controls {
+  position: absolute; left: 0; right: 0; z-index: 1; /* over the photo, so hiding them doesn't move the photo */
+  display: flex; gap: 4px; align-items: center;
+  padding-left: calc(8px + env(safe-area-inset-left)); padding-right: calc(8px + env(safe-area-inset-right));
 }
-.viewer .bar button { background: #222; color: #fff; border-color: #333; min-height: 40px; }
-.viewer .title { flex: 1 1 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.viewer .bar:has(.full:not([hidden])) .title { flex-basis: calc(100% - 52px); } /* room for ⛶ beside the title */
-.viewer .counter { margin-right: auto; color: #aaa; }
+.viewer .bar { top: 0; padding-top: calc(6px + env(safe-area-inset-top)); padding-bottom: 12px; background: linear-gradient(rgb(0 0 0 / 0.75), rgb(0 0 0 / 0)); }
+.viewer .controls { bottom: 0; padding-top: 12px; padding-bottom: calc(6px + env(safe-area-inset-bottom)); background: linear-gradient(rgb(0 0 0 / 0), rgb(0 0 0 / 0.75)); }
+.viewer .controls[hidden] { display: none; }
+.viewer .bar button, .viewer .controls button { flex-shrink: 0; background: rgb(0 0 0 / 0.35); color: #fff; border: 0; white-space: nowrap; }
+.viewer .pic { width: 44px; padding: 0; }
+.viewer svg { width: 24px; height: 24px; fill: currentColor; }
+.viewer .heading { flex: 1; min-width: 0; padding: 0 4px; line-height: 1.25; text-shadow: 0 0 4px #000; }
+.viewer .title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.viewer .counter { font-size: 0.85em; color: #ccc; }
+.viewer .controls input { flex: 1; min-width: 0; width: auto; min-height: 32px; padding: 0; border: 0; accent-color: #fff; background: linear-gradient(rgb(255 255 255 / 0.35) 0 0) center / 100% 4px no-repeat; } /* the iPhone draws the unplayed part too dark for black */
+.viewer .time { font-variant-numeric: tabular-nums; font-size: 0.9em; padding: 0 6px; text-shadow: 0 0 4px #000; }
+.viewer.touch .controls { flex-wrap: wrap; }
+.viewer.touch .controls input { flex: 1 0 100%; order: -1; } /* a seek bar as wide as the phone */
+.viewer.touch .time { margin-right: auto; }
 .viewer .stage {
   flex: 1; min-height: 0; position: relative; overflow: hidden;
   touch-action: pan-y pinch-zoom; padding-bottom: env(safe-area-inset-bottom);
@@ -113,6 +123,15 @@ dialog.viewer[open] { display: flex; flex-direction: column; }
 .viewer .nav.prev { left: calc(4px + env(safe-area-inset-left)); }
 .viewer .nav.next { right: calc(4px + env(safe-area-inset-right)); }
 .viewer .nav:disabled { opacity: 0.15; }
+/* fingers swipe; the arrows stay for screen readers and keyboards */
+.viewer.touch .nav { opacity: 0; pointer-events: none; transition: none; }
+.viewer.touch .nav:focus-visible { opacity: 1; }
+.viewer .stage:focus { outline: none; }
+.viewer .stage.buffering::after {
+  content: ""; position: absolute; top: calc(50% - 22px); left: calc(50% - 22px); width: 44px; height: 44px; border-radius: 50%;
+  border: 4px solid rgb(255 255 255 / 0.3); border-top-color: #fff; animation: spin 1s linear infinite; pointer-events: none;
+}
+@keyframes spin { to { transform: rotate(1turn); } }
 .viewer .reason { font-size: 0.85em; overflow-wrap: anywhere; max-width: 90vw; }
 .handle { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: grab; border: 0; background: none; width: 36px; padding: 0; font-size: 1.3em; color: var(--muted); flex-shrink: 0; }
 .items li.dragging { position: relative; z-index: 2; background: var(--field); box-shadow: 0 4px 16px rgb(0 0 0 / 0.25); }
@@ -122,8 +141,8 @@ dialog.viewer.photo .stage { touch-action: none; } /* the app pinches and pans p
 dialog.viewer.zoomed .stage { touch-action: auto; } /* pinch-zoomed: one finger pans in every direction */
 
 /* focus mode: a tap on the photo hides everything but the photo */
-.viewer .bar, .viewer .nav, .viewer .slide .note { transition: opacity 150ms, visibility 150ms; }
-dialog.viewer.immersive .bar, dialog.viewer.immersive .nav, dialog.viewer.immersive .slide .note { opacity: 0; visibility: hidden; } /* hidden: out of Tab order too */
+.viewer .bar, .viewer .controls, .viewer .nav, .viewer .slide .note { transition: opacity 150ms, visibility 150ms; }
+dialog.viewer.immersive .bar, dialog.viewer.immersive .controls, dialog.viewer.immersive .nav, dialog.viewer.immersive .slide .note { opacity: 0; visibility: hidden; } /* hidden: out of Tab order too */
 
 dialog.lock {
   width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; border-radius: 0;
