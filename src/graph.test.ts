@@ -238,3 +238,9 @@ describe("getPreviewImageUrl", () => {
     await expect(createGraph(tokens(), f.fn).getPreviewImageUrl("d", "i")).rejects.toThrow("OneDrive has no preview image");
   });
 });
+
+it("getItem asks for one item with its thumbnails", async () => {
+  const f = fakeFetch(json({ id: "i", name: "a.jpg" }));
+  expect(await createGraph(tokens(), f.fn).getItem("d1", "i")).toEqual({ id: "i", name: "a.jpg" });
+  expect(f.calls[0].url).toBe(`${G}/drives/d1/items/i?$expand=thumbnails`);
+});

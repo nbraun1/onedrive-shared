@@ -42,7 +42,7 @@ export async function fakeOneDrive(page: Page) {
   add("deep.txt", add("Deep", many.id, true).id, false);
   const beta = [...nodes.values()].find((n) => n.name === "Beta")!;
 
-  const state = { failList: false, failUploadName: "", delayMs: 0, slowFolder: "", dlDelayMs: 0, failDownloadUrl: false, dlResponse: null as null | { status: number; body: unknown }, dlCalls: 0, itemGets: 0, listCalls: {} as Record<string, number>, previewCalls: {} as Record<string, number>, failPreview: false, walkCalls: {} as Record<string, number>, failWalk: "", listingUrls: true, noThumbs: false, dlFileDelayMs: 0, failOriginal: "", mimeOf: {} as Record<string, string>, playable: false, dlRequests: [] as { url: string; range?: string }[] };
+  const state = { failList: false, failUploadName: "", delayMs: 0, slowFolder: "", dlDelayMs: 0, failDownloadUrl: false, dlResponse: null as null | { status: number; body: unknown }, dlCalls: 0, itemGets: 0, listCalls: {} as Record<string, number>, previewCalls: {} as Record<string, number>, failPreview: false, walkCalls: {} as Record<string, number>, failWalk: "", listingUrls: true, noThumbs: false, dlFileDelayMs: 0, failOriginal: "", mimeOf: {} as Record<string, string>, playable: false, failItem: "", itemCalls: {} as Record<string, number>, dlRequests: [] as { url: string; range?: string }[] };
   const children = (id: string) => [...nodes.values()].filter((n) => n.parent === id);
   const exists = (parent: string, name: string, except?: string) =>
     children(parent).some((n) => n.name.toLowerCase() === name.toLowerCase() && n.id !== except);
@@ -124,6 +124,13 @@ export async function fakeOneDrive(page: Page) {
     }
     if ((m = path.match(/^\/drives\/D\/items\/([^/:]+)$/))) {
       const n = nodes.get(m[1])!;
+      if (!n) return json(route, { error: { code: "itemNotFound", message: "Item not found" } }, 404);
+      if (method === "GET" && url.searchParams.has("$expand")) {
+        // a favorite asking for its current name and picture
+        state.itemCalls[n.name] = (state.itemCalls[n.name] ?? 0) + 1;
+        if (n.name === state.failItem) return json(route, { error: { code: "generalException", message: "Item exploded" } }, 500);
+        return json(route, dto(n));
+      }
       if (method === "GET") {
         state.itemGets++;
         if (state.dlDelayMs) await new Promise((r) => setTimeout(r, state.dlDelayMs));

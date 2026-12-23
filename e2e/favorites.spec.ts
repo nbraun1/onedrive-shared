@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { EDIT_LINK, VIEW_LINK, fakeOneDrive } from "./fakeOneDrive";
+import { EDIT_LINK, OTHER_LINK, VIEW_LINK, fakeOneDrive } from "./fakeOneDrive";
 
 type Drive = Awaited<ReturnType<typeof fakeOneDrive>>;
 const item = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
@@ -95,5 +95,204 @@ test.describe("marking favorites", () => {
     await mark(page, "Alpha");
     await expect(row(page, "Alpha")).toHaveClass(/fav/);
     expect(writes).toEqual([]);
+  });
+});
+
+test.describe("Favorites screen", () => {
+  const heading = (page: Page) => page.getByRole("heading", { name: "Favorites", level: 1 });
+  const folders = (page: Page) => page.getByRole("list", { name: "Folders" });
+  const media = (page: Page) => page.getByRole("list", { name: "Photos & videos" });
+  const names = (list: ReturnType<typeof folders>) => list.locator("button.open").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label")));
+  const crumbs = (page: Page) => page.getByRole("navigation", { name: "Path" });
+  const back = (page: Page) => page.evaluate(() => history.back());
+  async function menu(page: Page, entry: string) {
+    await page.getByRole("button", { name: "Menu" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: entry }).click();
+  }
+  const openFavorites = async (page: Page) => {
+    await menu(page, "Favorites");
+    await expect(heading(page)).toBeVisible();
+  };
+
+  test("lists folders and photos apart, by name", async ({ page }) => {
+    await start(page, ["Alpha"]);
+    await mark(page, "Many");
+    await mark(page, "Gallery");
+    await item(page, "Gallery").click();
+    await mark(page, "photo2.png");
+    await mark(page, "photo1.jpg");
+    await mark(page, "clip.mp4");
+    await openFavorites(page);
+    expect(await names(folders(page))).toEqual(["Gallery", "Many"]);
+    expect(await names(media(page))).toEqual(["clip.mp4", "photo1.jpg", "photo2.png"]);
+    await expect(folders(page).getByRole("listitem").first()).toContainText("Friend's folder › Alpha");
+    await expect(media(page).locator("img")).toHaveCount(3);
+    await page.getByRole("button", { name: "Show as grid" }).click();
+    await expect(media(page)).toHaveClass(/grid/);
+  });
+
+  test("says when there are none", async ({ page }) => {
+    await start(page);
+    await openFavorites(page);
+    await expect(folders(page)).toContainText("No favorite folders yet");
+    await expect(media(page)).toContainText("No favorite photos or videos yet");
+  });
+
+  test("a folder opens with its path; Back goes up to its link and then to Favorites", async ({ page }) => {
+    await start(page, ["Alpha"]);
+    await mark(page, "Gallery");
+    await menu(page, "Links");
+    await page.getByRole("button", { name: "Favorites", exact: true }).click();
+    await item(page, "Gallery").click();
+    await expect(crumbs(page).locator("button")).toHaveText(["Friend's folder", "Alpha", "Gallery"]);
+    await expect(item(page, "photo1.jpg")).toBeVisible();
+    await back(page);
+    await expect(crumbs(page).locator("button")).toHaveText(["Friend's folder", "Alpha"]);
+    await back(page);
+    await expect(crumbs(page).locator("button")).toHaveText(["Friend's folder"]);
+    await back(page);
+    await expect(heading(page)).toBeVisible();
+    await back(page);
+    await expect(page.getByRole("heading", { name: "Links" })).toBeVisible();
+  });
+
+  test("Back returns to the folder it was opened from, and Links is reached from any depth", async ({ page }) => {
+    await start(page, ["Alpha"]);
+    await mark(page, "Gallery");
+    await openFavorites(page);
+    await page.getByRole("button", { name: "Back" }).click();
+    await expect(crumbs(page).locator("button").last()).toHaveText("Alpha");
+    await openFavorites(page);
+    await item(page, "Gallery").click();
+    await expect(item(page, "photo1.jpg")).toBeVisible();
+    await crumbs(page).getByRole("button", { name: "Friend's folder" }).click();
+    await expect(crumbs(page).locator("button")).toHaveText(["Friend's folder"]);
+    await menu(page, "Links");
+    await expect(page.getByRole("heading", { name: "Links" })).toBeVisible();
+    await back(page); // the bottom of the app: stays
+    await expect(page.getByRole("heading", { name: "Links" })).toBeVisible();
+  });
+
+  test("the viewer goes through the favorites of all links", async ({ page }) => {
+    const drive = await start(page, ["Alpha", "Gallery"]);
+    drive.add("other.jpg", idOf(drive, "Beta"), false);
+    await mark(page, "photo1.jpg");
+    await mark(page, "photo2.png");
+    await menu(page, "Links");
+    await addLink(page, OTHER_LINK);
+    await mark(page, "other.jpg");
+    await openFavorites(page);
+    await item(page, "other.jpg").click();
+    await expect(viewer(page)).toContainText("other.jpg1 / 3");
+    await page.keyboard.press("ArrowRight");
+    await expect(viewer(page)).toContainText("photo1.jpg2 / 3");
+    await expect(viewer(page).locator(".slide.current img.original")).toHaveAttribute("src", /photo1/);
+    await starButton(page).click();
+    await expect(starButton(page)).toHaveAccessibleName("Add to favorites");
+    await back(page);
+    await expect(viewer(page)).toHaveCount(0);
+    await expect(heading(page)).toBeVisible();
+    expect(await names(media(page))).toEqual(["other.jpg", "photo2.png"]);
+    await item(page, "photo2.png").click();
+    await viewer(page).getByRole("button", { name: "Close" }).click();
+    await expect(heading(page)).toBeVisible();
+    await back(page);
+    await expect(crumbs(page)).toContainText("Beta"); // no dead step left by the viewer
+  });
+
+  test("the star on a row removes, a second press takes it back", async ({ page }) => {
+    await start(page);
+    await mark(page, "Alpha");
+    await openFavorites(page);
+    await page.getByRole("button", { name: "Remove Alpha from favorites" }).click();
+    await page.getByRole("button", { name: "Add Alpha to favorites" }).click();
+    await page.reload();
+    await expect(heading(page)).toBeVisible();
+    await page.getByRole("button", { name: "Remove Alpha from favorites" }).click();
+    await page.reload();
+    await expect(folders(page)).toContainText("No favorite folders yet");
+  });
+
+  test("one that was deleted says so, can be removed and is skipped in the viewer", async ({ page }) => {
+    const drive = await start(page, ["Alpha", "Gallery"]);
+    await mark(page, "photo1.jpg");
+    await mark(page, "photo2.png");
+    drive.nodes.delete(idOf(drive, "photo1.jpg"));
+    await openFavorites(page);
+    await expect(row(page, "photo1.jpg")).toContainText("No longer in OneDrive");
+    await expect(item(page, "photo1.jpg")).toBeDisabled();
+    await item(page, "photo2.png").click();
+    await expect(viewer(page)).toContainText("1 / 1");
+    await viewer(page).getByRole("button", { name: "Close" }).click();
+    await page.getByRole("button", { name: "Remove photo1.jpg from favorites" }).click();
+    await page.reload();
+    await expect(item(page, "photo2.png")).toBeVisible();
+    await expect(item(page, "photo1.jpg")).toHaveCount(0);
+  });
+
+  test("a server error or no connection doesn't call it gone", async ({ page }) => {
+    const drive = await start(page, ["Alpha", "Gallery"]);
+    await mark(page, "photo1.jpg");
+    await mark(page, "photo2.png");
+    drive.state.failItem = "photo1.jpg";
+    await page.route(new RegExp(`/items/${idOf(drive, "photo2.png")}\\?`), (route) => route.abort());
+    await openFavorites(page);
+    await expect.poll(() => drive.state.itemCalls["photo1.jpg"]).toBe(1);
+    await page.waitForTimeout(300);
+    await expect(media(page)).not.toContainText("No longer in OneDrive");
+    await item(page, "photo1.jpg").click();
+    await expect(viewer(page)).toContainText("1 / 2");
+    await expect(viewer(page).locator(".slide.current img.original")).toHaveAttribute("src", /photo1/);
+  });
+
+  test("shows the current name", async ({ page }) => {
+    const drive = await start(page);
+    await mark(page, "Alpha");
+    drive.nodes.get(idOf(drive, "Alpha"))!.name = "Renamed";
+    await openFavorites(page);
+    await item(page, "Renamed").click();
+    await expect(crumbs(page).locator("button")).toHaveText(["Friend's folder", "Renamed"]);
+  });
+
+  test("removing the link hides its favorites, adding it again brings them back", async ({ page }) => {
+    await start(page);
+    await mark(page, "Alpha");
+    await menu(page, "Links");
+    await page.getByRole("button", { name: "Actions for Friend's folder" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
+    await expect(page.getByRole("dialog")).toContainText("Its favorites are hidden until you add the link again.");
+    await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
+    await page.getByRole("button", { name: "Favorites", exact: true }).click();
+    await expect(folders(page)).toContainText("No favorite folders yet");
+    await page.getByRole("button", { name: "Back" }).click();
+    await addLink(page, EDIT_LINK);
+    await openFavorites(page);
+    expect(await names(folders(page))).toEqual(["Alpha"]);
+  });
+
+  for (const target of ["Favorites", "Links"])
+    test(`a folder that loads after leaving to ${target} draws nothing`, async ({ page }) => {
+      const drive = await start(page, ["Alpha"]);
+      drive.state.slowFolder = "Gallery";
+      await item(page, "Gallery").click();
+      await menu(page, target);
+      await expect.poll(() => drive.state.listCalls["Gallery"]).toBe(1);
+      await page.waitForTimeout(2000);
+      await expect(page.getByRole("heading", { name: target, level: 1 })).toBeVisible();
+      await expect(page.locator("#toast")).toBeHidden();
+    });
+
+  test("deleting several files goes on after leaving", async ({ page }) => {
+    const drive = await start(page, ["Alpha", "Gallery"]);
+    await page.getByRole("button", { name: "Select" }).click();
+    for (const n of ["photo1.jpg", "photo2.png", "song.wav"]) await page.getByRole("checkbox", { name: n }).check();
+    drive.state.delayMs = 400;
+    await page.getByRole("button", { name: "Delete (3)" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+    await menu(page, "Favorites");
+    await expect.poll(() => drive.names("Gallery")).toEqual(["clip.mp4", "doc.pdf", "notes.txt"]);
+    await page.waitForTimeout(600);
+    await expect(heading(page)).toBeVisible();
+    await expect(page.locator("#toast")).toBeHidden();
   });
 });

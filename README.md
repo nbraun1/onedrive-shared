@@ -9,6 +9,7 @@ A small web app (PWA) to manage a OneDrive folder a friend shared with you, from
 - Save several share links under your own names and switch between them
 - View images, videos, audio and text files in the app (swipe or arrows to the next file, Save to Photos); thumbnails in the list. Videos play by themselves and repeat; change that and full screen in menu → Videos (remembered on this device)
 - Switch the folder screen between a list and a grid of large tiles (**Grid** / **List** in the header; remembered on this device)
+- Mark folders, photos and videos as favorites (☰ → **Favorites**); they are kept on this device only
 - Folders show the newest photo or video directly inside them (📁 when there is none)
 - Optional app lock with Face ID, fingerprint or the device passcode (menu → App lock; off by default, locks immediately, after 1 or 5 minutes away). It hides the app from someone holding your unlocked phone; it does not encrypt anything. Needs iOS 16+. If the unlock stops working, Sign out on the lock screen resets the app.
 
@@ -71,6 +72,12 @@ The browser's Back button, a mouse's back button and the iPhone's swipe from the
 
 To find a folder anywhere in the link, type in **Search folders** on the link's top folder. Folders whose name contains every word you type show up with their path (case and accents don't matter, so `uber` finds `Über`); tap one to open it. The first search loads the list of all folders once, which takes a moment for a big tree; it is kept until you change something in the app or reload it.
 
+## Favorites
+
+Mark a photo or video with the **☆** in the viewer, or a folder, photo or video with `⋯` → **Add to favorites**. Marked ones carry a ★ in their folder. **☰ → Favorites** (also on the Links screen) shows them from all your links in two separate lists, folders and photos & videos; opening a photo there lets you swipe through your favorites only. The ★ at the end of a row removes it.
+
+Favorites are saved in the app on this device. Nothing is written to OneDrive, nobody else sees them, and your phone and computer each have their own. If a file was deleted in OneDrive, its favorite says "No longer in OneDrive". Removing a link hides its favorites until you add the link again. **Sign out** on the lock screen deletes them, together with the saved links.
+
 ## Viewing files
 
 Tap a file to open it full screen. Images (including iPhone HEIC photos), videos (MP4/MOV), audio and text files open in the app, as far as the browser can play them. Swipe left/right (‹ › or the arrow keys on a computer) to go through the folder. Tap a photo or video to hide all buttons; tap again to show them.
@@ -110,6 +117,7 @@ Every push to `main` runs both test suites, builds, and deploys to GitHub Pages 
 | Open share link | `GET /shares/{u!base64url(link)}/driveItem` (`Prefer: redeemSharingLink`), `GET /shares/{token}/permission` |
 | List folder | `GET /drives/{driveId}/items/{id}/children?$expand=thumbnails` (follows `@odata.nextLink`) |
 | View / save a file | `GET /drives/{driveId}/items/{id}?$select=id,@microsoft.graph.downloadUrl`, then the short-lived download URL directly |
+| Show a favorite | `GET /drives/{driveId}/items/{id}?$expand=thumbnails` |
 | Delete | `DELETE /drives/{driveId}/items/{id}` |
 | Rename / move | `PATCH /drives/{driveId}/items/{id}` with `name` / `parentReference.id` |
 | New folder | `POST /drives/{driveId}/items/{parentId}/children` |

@@ -1,12 +1,12 @@
 import "./style.css";
 import { getToken, hasTestToken, initAuth, signIn, signOut } from "./auth";
-import { createGraph, errorText, type DriveItem } from "./graph";
+import { createGraph, errorText, GraphError, type DriveItem } from "./graph";
 import { canMoveInto } from "./moveRules";
 import { validateName, validateShareLink } from "./shareLink";
 import { uploadMany } from "./upload";
 import { dialog, h } from "./dom";
 import { addShare, loadShares, moveShare, removeShare, renameShare, saveShares, validateLabel, type SavedShare } from "./shares";
-import { loadVideoPrefs, openViewer, saveVideoPrefs, viewKind, type VideoPrefs } from "./viewer";
+import { loadVideoPrefs, openViewer, saveVideoPrefs, viewKind, type Star, type VideoPrefs } from "./viewer";
 import { canFavorite, isFavorite, loadFavorites, toggleFavorite, type Favorite } from "./favorites";
 import { previewFor } from "./folderPreview";
 import { createTree, filterHits, type FolderHit, type Tree } from "./search";
@@ -40,8 +40,14 @@ const WALK_QUERY = "$top=200&$select=id,name,folder,lastModifiedDateTime";
 const query = () => (share && path.length === 1 ? (queries.get(share.id) ?? "").trim() : "");
 let fillResults: (() => void) | null = null; // redraws the list of the top folder on screen, if any
 
+// What OneDrive said about each favorite, null = no longer there. Kept as long as the addresses in it live.
+const favoriteItems = new Map<string, DriveItem | null>();
+const FAVORITES_TTL = 50 * 60_000;
+let favoritesAt = 0;
+
 function forgetListings() {
   cache.clear(); // something changed in OneDrive: no cached folder may hide it
+  favoriteItems.clear();
   trees.clear();
 }
 
@@ -234,12 +240,14 @@ async function each(list: DriveItem[], op: (i: DriveItem) => Promise<unknown>) {
 
 async function remove(list: DriveItem[]) {
   const text = list.length === 1 ? `Delete '${list[0].name}'${isFolder(list[0]) ? " and everything in it" : ""}?` : `Delete ${list.length} items?`;
-  if (await confirmDelete(text)) await each(list, (i) => graph.deleteItem(share!.driveId, i.id));
+  const { driveId } = share!; // the folder may be left while this runs
+  if (await confirmDelete(text)) await each(list, (i) => graph.deleteItem(driveId, i.id));
 }
 
 async function move(list: DriveItem[]) {
+  const { driveId } = share!;
   const target = await pickFolder(list);
-  if (target) await each(list, (i) => graph.moveItem(share!.driveId, i.id, target));
+  if (target) await each(list, (i) => graph.moveItem(driveId, i.id, target));
 }
 
 async function upload(files: File[]) {
@@ -257,11 +265,12 @@ async function upload(files: File[]) {
 /** quiet: a cached list is already on screen, so only re-render if OneDrive's answer differs. */
 let refreshSeq = 0;
 async function refresh(quiet = false) {
+  if (!share) return; // left for the Links or Favorites screen while an upload or a batch ran
   const folder = current();
   const my = ++refreshSeq;
   try {
     const list = sortItems(await graph.listChildren(share!.driveId, folder.id));
-    if (my !== refreshSeq) return; // a newer refresh (or another folder) took over while this loaded
+    if (my !== refreshSeq || !share) return; // a newer refresh, another folder or another screen took over while this loaded
     const same = quiet && signature(list) === signature(items);
     items = list;
     listedAt = Date.now();
@@ -270,7 +279,7 @@ async function refresh(quiet = false) {
     if (same) return; // keep the DOM: no thumbnail flicker, scroll stays
     if (query()) return fillResults?.(); // only the results: a full redraw would take the focus from the search field
   } catch (e) {
-    if (my !== refreshSeq) return;
+    if (my !== refreshSeq || !share) return;
     if (quiet) return toast(errorText(e)); // keep showing the cached list
     status = "failed";
     toast(errorText(e));
@@ -283,44 +292,49 @@ function menu() {
     h(
       "div",
       { className: "sheet" },
-      h("button", { onclick: () => (d.close(), goUp(path.length)) }, "Links"),
+      h("button", { onclick: () => (d.close(), goLinks()) }, "Links"),
+      h("button", { onclick: () => (d.close(), showFavorites()) }, "Favorites"),
       h("button", { onclick: () => (d.close(), lockSettings()) }, "App lock"),
       h("button", { onclick: () => (d.close(), videoSettings()) }, "Videos"),
-      h("button", { onclick: async () => (d.close(), await signOut(), goUp(path.length)) }, "Sign out"),
+      h("button", { onclick: async () => (d.close(), await signOut(), goLinks()) }, "Sign out"),
       h("button", { onclick: () => d.close() }, "Cancel"),
     ),
   );
 }
 
-function openShare(s: SavedShare) {
+/** Opens a folder of a link; `below` leads from the link's folder to it. */
+function openShare(s: SavedShare, below: Crumb[] = []) {
   share = s;
   localStorage.setItem("lastShare", s.id);
-  const root = [{ id: s.itemId, name: s.label }];
-  history.pushState(folderState(root), "");
-  return open(root);
+  path = [];
+  return goDown([{ id: s.itemId, name: s.label }, ...below]);
 }
 
 /* ---------- history: every folder level and an open viewer is one entry, so Back means "up one level" ---------- */
 
-type Nav = { app: 1; screen: "guard" | "links" | "folder"; shareId?: string; path?: Crumb[]; viewer?: boolean };
+type Nav = { app: 1; screen: "guard" | "links" | "folder" | "favorites"; shareId?: string; path?: Crumb[]; viewer?: boolean; n?: number }; // n: Back steps down to the Links screen
 const folderState = (p: Crumb[]): Nav => ({ app: 1, screen: "folder", shareId: share!.id, path: p });
+const stepsToLinks = () => (history.state as Nav | null)?.n ?? path.length; // steps saved by an older version have no n
+const push = (st: Nav) => history.pushState({ ...st, n: stepsToLinks() + 1 }, "");
 
 /** Opens `crumbs`, one Back step per level below the current folder. */
 function goDown(crumbs: Crumb[]) {
-  for (let i = path.length + 1; i <= crumbs.length; i++) history.pushState(folderState(crumbs.slice(0, i)), "");
-  open(crumbs);
+  for (let i = path.length + 1; i <= crumbs.length; i++) push(folderState(crumbs.slice(0, i)));
+  const opened = open(crumbs);
   scrollTo(0, 0); // a newly opened folder starts at the top; Back restores the old position
+  return opened;
 }
 
-/** Up `levels` folders (path.length = to the Links screen); popstate renders the result. */
+/** Up `levels` steps; popstate renders the result. */
 function goUp(levels: number) {
   if (levels > 0) history.go(-levels);
 }
+const goLinks = () => goUp(stepsToLinks());
 
 function showState(st: Nav | null) {
   if (!st?.app || st.screen === "guard") {
     // Back reached the bottom of the app: stay instead of returning to the Microsoft sign-in pages.
-    history.pushState({ app: 1, screen: "links" } satisfies Nav, "");
+    history.pushState({ app: 1, screen: "links", n: 0 } satisfies Nav, "");
     return renderLinks();
   }
   if (st.viewer && !document.querySelector("dialog.viewer[open]")) {
@@ -329,9 +343,10 @@ function showState(st: Nav | null) {
     history.back();
   }
   if (st.screen === "links") return renderLinks();
+  if (st.screen === "favorites") return renderFavorites();
   const s = shares.find((x) => x.id === st.shareId);
   if (!s || !st.path?.length) {
-    history.replaceState({ app: 1, screen: "links" } satisfies Nav, "");
+    history.replaceState({ app: 1, screen: "links", n: st.n } satisfies Nav, "");
     return renderLinks();
   }
   const same = share?.id === s.id && path.length === st.path.length && path.every((c, i) => c.id === st.path![i].id);
@@ -367,7 +382,8 @@ function linkActions(s: SavedShare) {
         className: "danger",
         onclick: async () => {
           d.close();
-          if (await confirmDelete(`Remove '${s.label}'? Files in OneDrive are not affected.`, "Remove")) updateShares(removeShare(shares, s.id));
+          const note = favorites.some((f) => linkOf(f) === s) ? " Its favorites are hidden until you add the link again." : "";
+          if (await confirmDelete(`Remove '${s.label}'? Files in OneDrive are not affected.${note}`, "Remove")) updateShares(removeShare(shares, s.id));
           renderLinks();
         },
       }, "Remove"),
@@ -396,13 +412,17 @@ async function open(crumbs: Crumb[]) {
 function view(item: DriveItem) {
   const viewable = items.filter((i) => viewKind(i));
   if (!viewKind(item)) return void window.open(item.webUrl, "_blank", "noopener");
-  history.pushState({ ...folderState(path), viewer: true } satisfies Nav, "");
-  // by id: a background check may have replaced the item objects behind the rows on screen
   const { driveId } = share!;
-  const d = openViewer(graph, () => driveId, viewable, viewable.findIndex((i) => i.id === item.id), listedAt, {
-    has: (i) => isFavorite(favorites, favoriteOf(i)),
-    toggle: (i) => star(favoriteOf(i)),
-  });
+  // by id: a background check may have replaced the item objects behind the rows on screen
+  const start = viewable.findIndex((i) => i.id === item.id);
+  const hooks: Star = { has: (i) => isFavorite(favorites, favoriteOf(i)), toggle: (i) => star(favoriteOf(i)) };
+  showViewer(folderState(path), () => openViewer(graph, () => driveId, viewable, start, listedAt, hooks));
+}
+
+/** Opens the viewer as one Back step above the screen `st`. */
+function showViewer(st: Nav, open: () => HTMLDialogElement) {
+  push({ ...st, viewer: true });
+  const d = open();
   // Closed by Close/Esc: drop its history entry. Closed by Back: the entry is already gone.
   d.addEventListener("close", () => (history.state as Nav | null)?.viewer && history.back());
 }
@@ -417,33 +437,28 @@ const previewObserver = new IntersectionObserver((entries) => {
     }
 });
 
-/** One row (list view) or tile (grid view); a search result shows its path and opens through it. */
-function renderItem(item: DriveItem, hit?: FolderHit): HTMLLIElement {
-  const edit = share!.canEdit;
+/** One row (list view) or tile (grid view) of `item`; `more` is the button at its end. */
+function itemRow(item: DriveItem, driveId: string, meta: string | false, open: (() => void) | null, more: HTMLElement | null, lead: HTMLElement | null = null) {
   const grid = viewMode === "grid";
   const kind = viewKind(item);
-  const meta = hit ? hit.crumbs.slice(1).map((c) => c.name).join(" › ") : `${isFolder(item) ? `${item.folder!.childCount ?? 0} items` : formatSize(item.size)} · ${new Date(item.lastModifiedDateTime ?? "").toLocaleDateString()}`;
   const icon = h("span", { className: "icon" }, isFolder(item) ? "📁" : "📄");
   const thumb = item.thumbnails?.[0]?.[grid ? "large" : "small"]?.url;
   if (thumb) icon.replaceChildren(h("img", { src: thumb, alt: "", loading: "lazy", onerror: () => icon.replaceChildren("📄") }));
   if (isFolder(item)) {
-    const driveId = share!.driveId;
     previewLoads.set(icon, async () => {
       const url = (await previewFor(graph.listNewest, driveId, item))?.[grid ? "large" : "small"]?.url;
       if (url) icon.replaceChildren(h("img", { src: url, alt: "", onerror: () => icon.replaceChildren("📁") }));
     });
     previewObserver.observe(icon);
   }
-  const main = h(
-    "button",
-    {
-      className: "open",
-      "aria-label": item.name,
-      onclick: () => (isFolder(item) ? goDown(hit?.crumbs ?? [...path, { id: item.id, name: item.name }]) : view(item)),
-    },
-    icon,
-    h("span", { className: "name" }, item.name, (!grid || hit) && h("small", {}, meta)), // a result's path tells same-named folders apart
-  );
+  const main = h("button", { className: "open", "aria-label": item.name, disabled: !open, onclick: open }, icon, h("span", { className: "name" }, item.name, meta !== false && h("small", {}, meta)));
+  const media = kind === "image" || kind === "video";
+  return h("li", { className: [media && "media", kind === "video" && "video"].filter(Boolean).join(" ") }, lead, main, more);
+}
+
+/** An item of the folder on screen; a search result shows its path and opens through it. */
+function renderItem(item: DriveItem, hit?: FolderHit): HTMLLIElement {
+  const meta = hit ? hit.crumbs.slice(1).map((c) => c.name).join(" › ") : `${isFolder(item) ? `${item.folder!.childCount ?? 0} items` : formatSize(item.size)} · ${new Date(item.lastModifiedDateTime ?? "").toLocaleDateString()}`;
   const sel = selected;
   const lead = sel
     ? h("input", {
@@ -453,13 +468,36 @@ function renderItem(item: DriveItem, hit?: FolderHit): HTMLLIElement {
         onchange: (e: Event) => ((e.target as HTMLInputElement).checked ? sel.add(item.id) : sel.delete(item.id), renderBrowser()),
       })
     : null;
-  const fav = canFavorite(item) && isFavorite(favorites, favoriteOf(item));
-  if (fav) main.setAttribute("aria-description", "Favorite"); // the ★ is drawn by the style sheet
   // a search result only opens
-  const more = (edit || canFavorite(item)) && !sel && !hit ? h("button", { className: "more", "aria-label": `Actions for ${item.name}`, onclick: () => actionSheet(item) }, "⋯") : null;
-  const media = kind === "image" || kind === "video";
-  return h("li", { className: [media && "media", kind === "video" && "video", fav && "fav"].filter(Boolean).join(" ") }, lead, main, more);
+  const more = (share!.canEdit || canFavorite(item)) && !sel && !hit ? h("button", { className: "more", "aria-label": `Actions for ${item.name}`, onclick: () => actionSheet(item) }, "⋯") : null;
+  const li = itemRow(
+    item,
+    share!.driveId,
+    (viewMode === "list" || !!hit) && meta, // a result's path tells same-named folders apart
+    () => (isFolder(item) ? goDown(hit?.crumbs ?? [...path, { id: item.id, name: item.name }]) : view(item)),
+    more,
+    lead,
+  );
+  if (canFavorite(item) && isFavorite(favorites, favoriteOf(item))) {
+    li.classList.add("fav");
+    li.querySelector(".open")!.setAttribute("aria-description", "Favorite"); // the ★ is drawn by the style sheet
+  }
+  return li;
 }
+
+const viewToggle = (redraw: () => void) =>
+  h(
+    "button",
+    {
+      "aria-label": viewMode === "grid" ? "Show as list" : "Show as grid",
+      onclick: () => {
+        viewMode = viewMode === "grid" ? "list" : "grid";
+        localStorage.setItem("view", viewMode);
+        redraw();
+      },
+    },
+    viewMode === "grid" ? "List" : "Grid",
+  );
 
 function renderBrowser() {
   const edit = share!.canEdit;
@@ -555,18 +593,7 @@ function renderBrowser() {
       "header",
       {},
       crumbs,
-      h(
-        "button",
-        {
-          "aria-label": viewMode === "grid" ? "Show as list" : "Show as grid",
-          onclick: () => {
-            viewMode = viewMode === "grid" ? "list" : "grid";
-            localStorage.setItem("view", viewMode);
-            renderBrowser();
-          },
-        },
-        viewMode === "grid" ? "List" : "Grid",
-      ),
+      viewToggle(renderBrowser),
       selectButton,
       h("button", { "aria-label": "Menu", onclick: menu }, "☰"),
     ),
@@ -617,8 +644,87 @@ function dragToReorder(handle: HTMLElement, row: HTMLElement, list: HTMLElement,
   });
 }
 
-function renderLinks() {
+/** For the screens that show no folder: late answers for one must find nothing to draw on. */
+function leaveFolder() {
   share = null;
+  path = [];
+  previewObserver.disconnect();
+}
+
+/* ---------- favorites ---------- */
+
+/** The saved link a favorite was marked through; without it the favorite is hidden. */
+const linkOf = (f: Favorite) => shares.find((s) => s.driveId === f.driveId && s.itemId === f.crumbs[0].id);
+const keyOf = (f: Favorite) => `${f.driveId}:${f.item.id}`;
+
+function showFavorites() {
+  push({ app: 1, screen: "favorites" });
+  renderFavorites();
+  scrollTo(0, 0);
+}
+
+function renderFavorites() {
+  leaveFolder();
+  if (Date.now() - favoritesAt >= FAVORITES_TTL) {
+    favoriteItems.clear();
+    favoritesAt = Date.now();
+  }
+  const shown = favorites.filter(linkOf).map((f) => ({ f, name: (favoriteItems.get(keyOf(f)) ?? f.item).name }));
+  shown.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const folders = shown.map((x) => x.f).filter((f) => f.item.folder);
+  const media = shown.map((x) => x.f).filter((f) => !f.item.folder);
+  const list = (label: string, empty: string, all: Favorite[]) => [
+    h("h2", {}, label),
+    h(
+      "ul",
+      { className: viewMode === "grid" ? "items grid" : "items", "aria-label": label },
+      ...(all.length ? all.map((f) => favoriteRow(f, media)) : [h("li", { className: "empty" }, empty)]),
+    ),
+  ];
+  app.replaceChildren(
+    h("header", {}, h("button", { onclick: () => history.back() }, "Back"), h("h1", {}, "Favorites"), viewToggle(renderFavorites)),
+    h("section", { className: "favorites" }, ...list("Folders", "No favorite folders yet", folders), ...list("Photos & videos", "No favorite photos or videos yet", media)),
+  );
+}
+
+/** Shows what was saved at once; its current name and picture are asked for when the row scrolls into view. */
+// shortcut: the path is the one it was marked with, so it is outdated after a parent folder is renamed or moved; look the parents up if that bothers
+function favoriteRow(f: Favorite, media: Favorite[]): HTMLLIElement {
+  const known = favoriteItems.get(keyOf(f));
+  const item: DriveItem = known ?? f.item;
+  const { name } = item;
+  const on = isFavorite(favorites, f);
+  const toggle = h("button", { className: "more", "aria-label": on ? `Remove ${name} from favorites` : `Add ${name} to favorites`, onclick: () => ((favorites = toggleFavorite(f)), redraw()) }, on ? "★" : "☆");
+  const gone = known === null;
+  const open = () => (isFolder(item) ? openShare(linkOf(f)!, [...f.crumbs.slice(1), { id: item.id, name }]) : viewFavorites(media, f));
+  const from = [linkOf(f)!.label, ...f.crumbs.slice(1).map((c) => c.name)].join(" › ");
+  const li = itemRow(gone ? { id: item.id, name } : item, f.driveId, gone ? "No longer in OneDrive" : from, gone ? null : open, toggle);
+  const redraw = () => li.replaceWith(favoriteRow(f, media));
+  if (known === undefined) {
+    previewLoads.set(li, async () => {
+      try {
+        favoriteItems.set(keyOf(f), await graph.getItem(f.driveId, f.item.id));
+      } catch (e) {
+        if (!(e instanceof GraphError && e.status === 404)) return; // offline or a server error: it may well still be there
+        favoriteItems.set(keyOf(f), null);
+      }
+      if (li.isConnected) redraw();
+    });
+    previewObserver.observe(li);
+  }
+  return li;
+}
+
+/** The viewer over the photos and videos on the Favorites screen, which may come from several links. */
+function viewFavorites(media: Favorite[], first: Favorite) {
+  const there = media.filter((f) => favoriteItems.get(keyOf(f)) !== null);
+  const from = new Map(there.map((f): [DriveItem, Favorite] => [{ ...(favoriteItems.get(keyOf(f)) ?? f.item) }, f])); // copies: one file may be a favorite of two links
+  const hooks: Star = { has: (i) => isFavorite(favorites, from.get(i)!), toggle: (i) => (favorites = toggleFavorite(from.get(i)!)) };
+  showViewer({ app: 1, screen: "favorites" }, () => openViewer(graph, (i) => from.get(i)!.driveId, [...from.keys()], there.indexOf(first), favoritesAt, hooks));
+}
+
+function renderLinks() {
+  leaveFolder();
   const list = h("ul", { className: "items", "aria-label": "Saved links" });
   shares.forEach((s, index) => {
     const handle = h("button", { className: "handle", "aria-label": `Reorder ${s.label}` }, "≡");
@@ -672,6 +778,7 @@ function renderLinks() {
       h("button", { onclick: () => videoSettings() }, "Videos"),
       h("button", { onclick: async () => (await signOut(), renderLinks()) }, "Sign out"),
     ),
+    h("button", { className: "open to-favorites", "aria-label": "Favorites", onclick: showFavorites }, h("span", { className: "icon" }, "★"), "Favorites"),
     list,
     form,
   );
@@ -803,7 +910,7 @@ async function main() {
   const restored = history.state as Nav | null;
   if (restored?.app && restored.screen !== "guard") return showState(restored); // reload: the steps below still exist
   history.replaceState({ app: 1, screen: "guard" } satisfies Nav, "");
-  history.pushState({ app: 1, screen: "links" } satisfies Nav, "");
+  history.pushState({ app: 1, screen: "links", n: 0 } satisfies Nav, "");
   const last = shares.find((s) => s.id === localStorage.getItem("lastShare"));
   if (last) await openShare(last);
   else renderLinks();

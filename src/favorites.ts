@@ -34,8 +34,8 @@ export const isFavorite = (list: Favorite[], f: Favorite) => list.some((x) => sa
 /** Adds or removes `f` and returns the saved list. */
 export function toggleFavorite(f: Favorite, st: Storage = localStorage): Favorite[] {
   const list = loadFavorites(st);
-  const { id, name, size, file, folder, webUrl } = f.item; // not the thumbnail and download addresses: they expire
-  const next = isFavorite(list, f) ? list.filter((x) => !same(x, f)) : [...list, { ...f, item: { id, name, size, file, folder, webUrl } }];
+  const { id, name, size, file, folder, webUrl } = f.item; // nothing that gets old: item counts, thumbnail and download addresses
+  const next = isFavorite(list, f) ? list.filter((x) => !same(x, f)) : [...list, { ...f, item: { id, name, size, file, folder: folder && {}, webUrl } }];
   st.setItem("favorites", JSON.stringify(next));
   return next;
 }
