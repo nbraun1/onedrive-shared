@@ -214,7 +214,9 @@ test("hides folder upload in the installed app", async ({ page }) => {
 test("view-only link hides all changes", async ({ page }) => {
   await start(page, VIEW_LINK);
   await expect(page.getByText("View-only link")).toBeVisible();
-  await expect(page.getByRole("button", { name: /Actions for/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Actions for Alpha" }).click(); // only for favorites
+  await expect(page.getByRole("dialog").getByRole("button", { name: /Rename|^Move|Delete/ })).toHaveCount(0);
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByText("New folder")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Select" })).toHaveCount(0);
 });

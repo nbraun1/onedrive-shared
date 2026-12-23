@@ -140,6 +140,7 @@ test("Sign out on the lock screen removes links and the lock", async ({ page }) 
   await turnOn(page, "Immediately");
   await leaveAndReturn(page);
   await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("dialog").last()).toContainText("remove saved links, favorites and the app lock");
   await page.getByRole("dialog").getByRole("button", { name: "Sign out" }).last().click();
   await expect(page.getByLabel("Share link")).toBeVisible();
   await expect(locked(page)).toBeHidden();

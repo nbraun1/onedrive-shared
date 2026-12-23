@@ -172,3 +172,6 @@ dialog.lock > * { max-width: 420px; margin-inline: auto; }
 .search-note p.error { color: var(--danger); }
 .search-note button { min-height: 32px; margin-left: 8px; }
 .items.grid .name small { overflow: hidden; text-overflow: ellipsis; }
+
+.fav .icon { position: relative; }
+.fav .icon::before { content: "★"; position: absolute; z-index: 1; right: 2px; bottom: 0; font-size: 18px; line-height: 1; color: #ffc83d; text-shadow: 0 0 3px #000, 0 0 3px #000; }

@@ -74,6 +74,8 @@ const ICONS = {
   pause: "M6 19h4V5H6v14zm8-14v14h4V5h-4z",
   sound: "M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05A4.5 4.5 0 0 0 16.5 12zM14 3.23v2.06a7 7 0 0 1 0 13.42v2.06a9 9 0 0 0 0-17.54z",
   muted: "M3 9v6h4l5 5V4L7 9H3zm18.5.9-1.4-1.4-2.1 2.1-2.1-2.1-1.4 1.4 2.1 2.1-2.1 2.1 1.4 1.4 2.1-2.1 2.1 2.1 1.4-1.4-2.1-2.1z",
+  star: "M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z",
+  noStar: "m22 9.24-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03zM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28z",
   full: "M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z",
 };
 
@@ -122,8 +124,11 @@ export async function readStart(res: Response, limit: number): Promise<{ text: s
   return { text: new TextDecoder().decode(bytes), cut };
 }
 
-/** Full-screen carousel over the viewable files of a folder, starting at files[start]. */
-export function openViewer(graph: Graph, driveId: string, files: DriveItem[], start: number, listedAt: number) {
+/** What the viewer's star shows and does. */
+export type Star = { has(item: DriveItem): boolean; toggle(item: DriveItem): void };
+
+/** Full-screen carousel over viewable files, starting at files[start]; favorites may come from several drives. */
+export function openViewer(graph: Graph, driveOf: (item: DriveItem) => string, files: DriveItem[], start: number, listedAt: number, favorites: Star) {
   let index = start;
   let seq = 0; // increments whenever another file becomes current; stale async results compare against it
   let blob: Blob | null = null;
@@ -163,12 +168,20 @@ export function openViewer(graph: Graph, driveId: string, files: DriveItem[], st
     for (const s of slides.values()) s.querySelectorAll("video").forEach((v) => (v.muted = muted));
   });
   const controls = h("div", { className: "controls", role: "group", "aria-label": "Video controls" }, playPause, seek, time, mute, iconButton("Full screen", "full", () => toggleFull()));
+  const star = iconButton("Add to favorites", "noStar", () => {
+    favorites.toggle(files[index]);
+    showStar();
+  });
+  const showStar = () => {
+    const on = favorites.has(files[index]);
+    dress(star, on ? "Remove from favorites" : "Add to favorites", on ? "star" : "noStar");
+  };
   const heading = h("div", { className: "heading" }, title, counter);
   // One element around everything: a <dialog> itself can't go full screen.
   const frame = h(
     "div",
     { className: "frame" },
-    h("div", { className: "bar" }, iconButton("Close", "close", () => d.close()), heading, mouse && zoomOut, mouse && zoomIn, mouse && fit, save, iconButton("Open in OneDrive", "external", openInOneDrive)),
+    h("div", { className: "bar" }, iconButton("Close", "close", () => d.close()), heading, mouse && zoomOut, mouse && zoomIn, mouse && fit, star, save, iconButton("Open in OneDrive", "external", openInOneDrive)),
     stage,
     prev,
     next,
@@ -262,7 +275,7 @@ export function openViewer(graph: Graph, driveId: string, files: DriveItem[], st
     const cached = urls.get(item.id);
     if (!fresh && cached && Date.now() - cached.at < LISTING_URL_TTL) return cached.url;
     const listed = fresh ? null : listingUrl(item, listedAt, Date.now());
-    const url = listed ? Promise.resolve(listed) : graph.getDownloadUrl(driveId, item.id);
+    const url = listed ? Promise.resolve(listed) : graph.getDownloadUrl(driveOf(item), item.id);
     const entry = { url, at: listed ? listedAt : Date.now() };
     url.catch(() => urls.get(item.id) === entry && urls.delete(item.id)); // let a later attempt retry
     urls.set(item.id, entry);
@@ -291,7 +304,7 @@ export function openViewer(graph: Graph, driveId: string, files: DriveItem[], st
         img.remove();
         if (!preview.getAttribute("src")) {
           try {
-            showPreview(await graph.getPreviewImageUrl(driveId, item.id));
+            showPreview(await graph.getPreviewImageUrl(driveOf(item), item.id));
           } catch (e) {
             return slide.replaceChildren(message(["Can't show this file here", `${reason}; preview: ${describe(e)}`]));
           }
@@ -418,6 +431,8 @@ export function openViewer(graph: Graph, driveId: string, files: DriveItem[], st
     next.disabled = index === files.length - 1;
     if (viewKind(item) === "text" && !current.querySelector("pre, .hint button")) loadText(index, current);
     const isVideo = viewKind(item) === "video";
+    star.hidden = !isVideo && viewKind(item) !== "image";
+    showStar();
     if (isVideo && !wasVideo) outside = d.classList.contains("immersive");
     full = isVideo && (prefs.fullscreen || !!document.fullscreenElement);
     if (isVideo) hideButtons(full);
@@ -643,7 +658,7 @@ export function openViewer(graph: Graph, driveId: string, files: DriveItem[], st
       // Open the window inside the tap (popup blockers), then point it at a fresh URL.
       const w = window.open("", "_blank");
       try {
-        const fresh = await graph.getDownloadUrl(driveId, item.id);
+        const fresh = await graph.getDownloadUrl(driveOf(item), item.id);
         if (w) w.location.href = fresh;
         else window.location.href = fresh;
       } catch {
@@ -655,7 +670,7 @@ export function openViewer(graph: Graph, driveId: string, files: DriveItem[], st
     save.disabled = true;
     try {
       // The URL from when the file was shown may have expired if the app sat open for a while.
-      const res = await fetch(await graph.getDownloadUrl(driveId, item.id));
+      const res = await fetch(await graph.getDownloadUrl(driveOf(item), item.id));
       if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
       const total = Number(res.headers.get("Content-Length")) || item.size || 0;
       const chunks: Uint8Array[] = [];

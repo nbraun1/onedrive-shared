@@ -7,6 +7,7 @@ import { uploadMany } from "./upload";
 import { dialog, h } from "./dom";
 import { addShare, loadShares, moveShare, removeShare, renameShare, saveShares, validateLabel, type SavedShare } from "./shares";
 import { loadVideoPrefs, openViewer, saveVideoPrefs, viewKind, type VideoPrefs } from "./viewer";
+import { canFavorite, isFavorite, loadFavorites, toggleFavorite, type Favorite } from "./favorites";
 import { previewFor } from "./folderPreview";
 import { createTree, filterHits, type FolderHit, type Tree } from "./search";
 import { createPasskey, isDue, loadLock, lockAvailable, saveLock, verifyPasskey } from "./lock";
@@ -16,6 +17,7 @@ type Crumb = { id: string; name: string };
 const app = document.getElementById("app")!;
 const graph = createGraph(getToken);
 let shares = loadShares();
+let favorites = loadFavorites();
 let share: SavedShare | null = null; // the link being browsed
 let path: Crumb[] = [];
 let items: DriveItem[] = [];
@@ -121,7 +123,15 @@ function confirmDelete(text: string, action = "Delete"): Promise<boolean> {
   });
 }
 
+/** The favorite this item of the folder on screen is, or would be. */
+const favoriteOf = (item: DriveItem): Favorite => ({ driveId: share!.driveId, crumbs: path, item });
+function star(f: Favorite) {
+  favorites = toggleFavorite(f);
+  renderBrowser();
+}
+
 function actionSheet(item: DriveItem) {
+  const fav = favoriteOf(item);
   const act = (label: string, fn: () => void, cls = "") =>
     h("button", { className: cls, onclick: () => (d.close(), fn()) }, label);
   const d = dialog(
@@ -129,9 +139,10 @@ function actionSheet(item: DriveItem) {
     h(
       "div",
       { className: "sheet" },
-      act("Rename", () => rename(item)),
-      act("Move", () => move([item])),
-      act("Delete", () => remove([item]), "danger"),
+      canFavorite(item) && act(isFavorite(favorites, fav) ? "Remove from favorites" : "Add to favorites", () => star(fav)),
+      share!.canEdit && act("Rename", () => rename(item)),
+      share!.canEdit && act("Move", () => move([item])),
+      share!.canEdit && act("Delete", () => remove([item]), "danger"),
       h("button", { onclick: () => d.close() }, "Cancel"),
     ),
   );
@@ -387,7 +398,11 @@ function view(item: DriveItem) {
   if (!viewKind(item)) return void window.open(item.webUrl, "_blank", "noopener");
   history.pushState({ ...folderState(path), viewer: true } satisfies Nav, "");
   // by id: a background check may have replaced the item objects behind the rows on screen
-  const d = openViewer(graph, share!.driveId, viewable, viewable.findIndex((i) => i.id === item.id), listedAt);
+  const { driveId } = share!;
+  const d = openViewer(graph, () => driveId, viewable, viewable.findIndex((i) => i.id === item.id), listedAt, {
+    has: (i) => isFavorite(favorites, favoriteOf(i)),
+    toggle: (i) => star(favoriteOf(i)),
+  });
   // Closed by Close/Esc: drop its history entry. Closed by Back: the entry is already gone.
   d.addEventListener("close", () => (history.state as Nav | null)?.viewer && history.back());
 }
@@ -438,10 +453,12 @@ function renderItem(item: DriveItem, hit?: FolderHit): HTMLLIElement {
         onchange: (e: Event) => ((e.target as HTMLInputElement).checked ? sel.add(item.id) : sel.delete(item.id), renderBrowser()),
       })
     : null;
+  const fav = canFavorite(item) && isFavorite(favorites, favoriteOf(item));
+  if (fav) main.setAttribute("aria-description", "Favorite"); // the ★ is drawn by the style sheet
   // a search result only opens
-  const more = edit && !sel && !hit ? h("button", { className: "more", "aria-label": `Actions for ${item.name}`, onclick: () => actionSheet(item) }, "⋯") : null;
+  const more = (edit || canFavorite(item)) && !sel && !hit ? h("button", { className: "more", "aria-label": `Actions for ${item.name}`, onclick: () => actionSheet(item) }, "⋯") : null;
   const media = kind === "image" || kind === "video";
-  return h("li", { className: [media && "media", kind === "video" && "video"].filter(Boolean).join(" ") }, lead, main, more);
+  return h("li", { className: [media && "media", kind === "video" && "video", fav && "fav"].filter(Boolean).join(" ") }, lead, main, more);
 }
 
 function renderBrowser() {
@@ -736,7 +753,7 @@ function showLock() {
     lockDialog?.close();
   };
   const reset = async () => {
-    if (!(await confirmDelete("Sign out and remove saved links and the app lock?", "Sign out"))) return;
+    if (!(await confirmDelete("Sign out and remove saved links, favorites and the app lock?", "Sign out"))) return;
     localStorage.clear();
     await signOut();
     location.reload();
