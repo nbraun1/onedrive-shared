@@ -1428,6 +1428,18 @@ test.describe("folder search", () => {
     await expect(page.getByText("Loading folders")).toHaveCount(0);
   });
 
+  test("a search field tapped while the folder loads keeps the focus", async ({ page }) => {
+    const drive = await boot(page);
+    drive.state.slowFolder = "Friend's folder";
+    await addLink(page, EDIT_LINK);
+    await search(page).click();
+    await expect(page.getByText("readme.txt")).toHaveCount(0); // still loading
+    await expect(button(page, "Alpha")).toBeVisible();
+    await page.keyboard.type("inn");
+    await expect(search(page)).toHaveValue("inn");
+    await expect(results(page).first()).toContainText("Alpha › Inner");
+  });
+
   test("grid results show their path too", async ({ page }) => {
     await boot(page);
     await addLink(page, EDIT_LINK);

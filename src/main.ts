@@ -588,6 +588,7 @@ function renderBrowser() {
           canUploadFolder() && filePicker("Upload folder", true),
         );
 
+  const typing = document.activeElement?.matches('input[type="search"]'); // tapped while the folder was still loading
   app.replaceChildren(
     h(
       "header",
@@ -603,6 +604,7 @@ function renderBrowser() {
     uploads,
     bar ?? "",
   );
+  if (typing && searchField) searchField.focus();
   crumbs.scrollLeft = crumbs.scrollWidth; // a long path shows its end: the folder you are in
 }
 
