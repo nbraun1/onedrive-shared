@@ -1995,7 +1995,9 @@ test.describe("video controls on a desktop browser", () => {
     await page.keyboard.press("Alt+ArrowLeft");
     expect(await page.evaluate(() => document.body.dataset.taken)).toBe("false");
     await expect(viewer(page)).toContainText("1 / 5");
-    expect(await media(page, "currentTime")).toBeCloseTo(6, 0);
+    expect(await media(page, "currentTime")).toBeCloseTo(6, 2); // the slider's own step is small
+    await expect(seek(page)).toBeEnabled();
+    await expect(seek(page)).toBeFocused();
   });
 
   test("a closed viewer loads nothing when an arrow key is pressed", async ({ page }) => {
@@ -2012,6 +2014,7 @@ test.describe("video controls on a desktop browser", () => {
   test("in full screen the arrow keys go on seeking after the buttons hid", async ({ page }) => {
     await play(page);
     await page.keyboard.press(" ");
+    await expect(seek(page)).toBeEnabled(); // the length is known
     await control(page, "Full screen").click();
     const box = (await seek(page).boundingBox())!;
     await page.mouse.move(...(await centre(page)));
@@ -2020,7 +2023,10 @@ test.describe("video controls on a desktop browser", () => {
     await page.mouse.move(...(await centre(page)));
     await expect.poll(() => buttonsHidden(page), { timeout: 5000 }).toBe(true);
     await page.waitForTimeout(300); // faded out
+    const hit = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.tagName, [box.x + box.width / 2, box.y + box.height / 2]);
+    expect(hit).not.toBe("INPUT"); // a finger on a touch laptop must not seek on a bar it can't see
     const before = await media(page, "currentTime");
+    expect(before).toBeGreaterThan(1); // the click on the bar did seek
     await page.keyboard.press("ArrowRight");
     await expect(viewer(page)).toContainText("1 / 5");
     await expect.poll(() => media(page, "currentTime")).toBeCloseTo(before + 5, 0);

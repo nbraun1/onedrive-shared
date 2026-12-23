@@ -707,8 +707,9 @@ async function pathOf(f: Favorite, item: DriveItem): Promise<Crumb[]> {
       below.unshift({ id, name: folder.name });
       id = folder.parentReference?.id;
     }
-  } catch {
-    // offline, or a folder the link doesn't share
+  } catch (e) {
+    // 403 and 404: above what the link shares. Anything else may work the next time the screen opens.
+    if (!(e instanceof GraphError && [403, 404].includes(e.status))) favoritesAt = 0;
   }
   return f.crumbs;
 }
@@ -736,11 +737,8 @@ function favoriteRow(f: Favorite, media: Favorite[], li = h("li")): HTMLLIElemen
   if (gone) row.querySelector(".open")!.setAttribute("aria-description", why); // its label hides the text inside
   li.className = row.className;
   const old = li.querySelectorAll("button");
-  if (old.length) {
-    row.querySelectorAll("button").forEach((b, i) => takeOver(old[i], b));
-    return li;
-  }
-  li.append(...row.childNodes);
+  if (old.length) row.querySelectorAll("button").forEach((b, i) => takeOver(old[i], b));
+  else li.append(...row.childNodes);
   if (known === undefined) {
     previewLoads.set(li, async () => {
       try {

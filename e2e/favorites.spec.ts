@@ -356,6 +356,38 @@ test.describe("Favorites screen", () => {
     await expect(page.locator("#toast")).toBeHidden();
   });
 
+  test("a parent that couldn't be asked for is asked again the next time", async ({ page }) => {
+    const drive = await start(page, ["Alpha"]);
+    await mark(page, "Gallery");
+    drive.nodes.get(idOf(drive, "Alpha"))!.name = "Renamed";
+    drive.state.failItem = "Renamed";
+    await openFavorites(page);
+    await expect.poll(() => drive.state.itemCalls["Renamed"]).toBe(1);
+    await expect(row(page, "Gallery")).toContainText("Friend's folder › Alpha");
+    drive.state.failItem = "";
+    await page.getByRole("button", { name: "Back" }).click();
+    await openFavorites(page);
+    await expect(row(page, "Gallery")).toContainText("Friend's folder › Renamed");
+  });
+
+  test("the star keeps the row's name and picture after an upload finished meanwhile", async ({ page }) => {
+    const drive = await start(page, ["Alpha", "Gallery"]);
+    await mark(page, "photo1.jpg");
+    drive.nodes.get(idOf(drive, "photo1.jpg"))!.name = "new.jpg";
+    let finish = () => {};
+    const uploaded = new Promise<void>((r) => (finish = r));
+    await page.route(/:\/content/, async (route) => (await uploaded, route.fallback()));
+    await page.getByLabel("Upload files").setInputFiles({ name: "up.txt", mimeType: "text/plain", buffer: Buffer.from("x") });
+    await openFavorites(page);
+    await expect(row(page, "new.jpg").locator("img")).toBeVisible();
+    finish();
+    await expect.poll(() => drive.names("Gallery")).toContain("up.txt");
+    await page.waitForTimeout(300); // its answer reached the app
+    await item(page, "Remove new.jpg from favorites").click();
+    await expect(item(page, "Add new.jpg to favorites")).toBeVisible();
+    await expect(row(page, "new.jpg").locator("img")).toBeVisible();
+  });
+
   test("the saved path stays when a favorite was moved out of its link", async ({ page }) => {
     const drive = await start(page);
     drive.add("other.jpg", idOf(drive, "Beta"), false);
